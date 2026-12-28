@@ -64,6 +64,7 @@ test('preview: financial catalog audit is atomic, snapshots reflect stored value
         select id_rol,'Audit','Fixture',$1,crypt('FixturePassword123!',gen_salt('bf',4)),false from temo.roles where codigo='JEFA'
         returning id_usuario as id,version_sesion as "sessionVersion"`, [marker])).rows[0];
       admin.roleCode = 'JEFA';
+    await client.query("insert into temo.usuario_mfa(id_usuario,secreto_cifrado) values($1,'synthetic-not-otp')", [admin.id]);
       const service = new CatalogsService(db);
       const context = { ip: '::ffff:127.0.0.1', userAgent: 'Test Browser' };
       const bankInput = { code: marker, name: 'Fixture bank', shortName: 'Demo', kind: 'BANCO_REAL', status: 'ACTIVO',

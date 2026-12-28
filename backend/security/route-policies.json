@@ -1,0 +1,355 @@
+{
+  "profiles": {
+  "public": {
+    "public": true,
+    "guards": [],
+    "roles": [],
+    "passwordChange": false
+  },
+  "public-auth": {
+    "public": true,
+    "guards": [
+      "AuthRouteGuard"
+    ],
+    "roles": [],
+    "passwordChange": false
+  },
+  "basic": {
+    "public": false,
+    "guards": [
+      "AuthRouteGuard"
+    ],
+    "roles": [
+      "JEFA",
+      "CAJERO",
+      "TRANSFERISTA",
+      "OTRO"
+    ],
+    "passwordChange": true
+  },
+  "account": {
+    "public": false,
+    "guards": [
+      "AuthRouteGuard"
+    ],
+    "roles": [
+      "JEFA",
+      "CAJERO",
+      "TRANSFERISTA"
+    ],
+    "passwordChange": false
+  },
+  "catalog-admin": {
+    "public": false,
+    "guards": [
+      "CatalogsRouteGuard"
+    ],
+    "roles": [
+      "JEFA"
+    ],
+    "passwordChange": false
+  },
+  "catalog-read": {
+    "public": false,
+    "guards": [
+      "CatalogsRouteGuard"
+    ],
+    "roles": [
+      "JEFA",
+      "CAJERO",
+      "TRANSFERISTA"
+    ],
+    "passwordChange": false
+  },
+  "catalog-export-event": {
+    "public": false,
+    "guards": [
+      "CatalogsRouteGuard"
+    ],
+    "roles": [
+      "JEFA",
+      "CAJERO"
+    ],
+    "passwordChange": false
+  },
+  "draft-cashier": {"public":false,"guards":["FinancialRouteGuard"],"roles":["CAJERO"],"passwordChange":false},
+  "finance": {
+    "public": false,
+    "guards": [
+      "FinancialRouteGuard"
+    ],
+    "roles": [
+      "JEFA",
+      "CAJERO"
+    ],
+    "passwordChange": false
+  },
+  "transfer": {
+    "public": false,
+    "guards": [
+      "FinancialRouteGuard"
+    ],
+    "roles": [
+      "JEFA",
+      "CAJERO",
+      "TRANSFERISTA"
+    ],
+    "passwordChange": false
+  },
+  "directory-read": {
+    "public": false,
+    "guards": [
+      "DirectoryRouteGuard"
+    ],
+    "roles": [
+      "JEFA",
+      "CAJERO",
+      "TRANSFERISTA"
+    ],
+    "passwordChange": false
+  },
+  "directory-write": {
+    "public": false,
+    "guards": [
+      "DirectoryRouteGuard"
+    ],
+    "roles": [
+      "JEFA",
+      "CAJERO"
+    ],
+    "passwordChange": false
+  },
+  "shift-admin": {
+    "public": false,
+    "guards": [
+      "ShiftsRouteGuard"
+    ],
+    "roles": [
+      "JEFA"
+    ],
+    "passwordChange": false
+  },
+  "shift-cashier": {
+    "public": false,
+    "guards": [
+      "ShiftsRouteGuard"
+    ],
+    "roles": [
+      "CAJERO"
+    ],
+    "passwordChange": false
+  },
+  "shift-cash": {
+    "public": false,
+    "guards": [
+      "ShiftsRouteGuard"
+    ],
+    "roles": [
+      "JEFA",
+      "CAJERO"
+    ],
+    "passwordChange": false
+  },
+  "shift-read": {
+    "public": false,
+    "guards": [
+      "ShiftsRouteGuard"
+    ],
+    "roles": [
+      "JEFA",
+      "CAJERO",
+      "TRANSFERISTA"
+    ],
+    "passwordChange": false
+  }
+},
+  "categories": {
+  "public": {
+    "description": "Estado básico público; health realiza una consulta de conectividad",
+    "evidence": [
+      "backend/tests/http-boundary.test.cjs"
+    ]
+  },
+  "auth": {
+    "description": "Identidad propia y autenticación; límites, MFA y auditoría en servicios",
+    "evidence": [
+      "backend/tests/strict-session-security.test.cjs",
+      "backend/tests/account-operation-boundary.test.cjs"
+    ]
+  },
+  "reference": {
+    "description": "Referencia autenticada sin revalidación sensible final; no autoriza movimientos",
+    "evidence": [
+      "backend/tests/catalogs-http-permissions.test.cjs"
+    ]
+  },
+  "sensitive": {
+    "description": "Lectura con revalidación de identidad final y captura auxiliar de consulta",
+    "evidence": [
+      "backend/tests/auxiliary-sensitive-reads.test.cjs",
+      "backend/tests/sensitive-response.test.cjs"
+    ]
+  },
+  "admin": {
+    "description": "Escritura administrativa con validación transaccional y auditoría",
+    "evidence": [
+      "backend/tests/catalog-mfa-boundary.test.cjs",
+      "backend/tests/catalogs-http-permissions.test.cjs"
+    ]
+  },
+  "financial": {
+    "description": "Escritura financiera; revisar alcance, estado, versión, recibos y auditoría en SEG-02",
+    "evidence": [
+      "backend/tests/financial-http-scope.test.cjs",
+      "backend/tests/financial-mfa-boundary.test.cjs"
+    ]
+  },
+  "shift": {
+    "description": "Mutación de turno/traspaso o notificación; controles específicos del servicio",
+    "evidence": [
+      "backend/tests/shifts-http-permissions.test.cjs",
+      "backend/tests/shift-mutation-boundary.test.cjs"
+    ]
+  },
+  "directory": {
+    "description": "Directorio: versión, recibo, identidad y auditoría",
+    "evidence": [
+      "backend/tests/directory-security.test.cjs"
+    ]
+  },
+  "export": {
+    "description": "Exportación o solicitud auditada: alcance autorizado, auditoría obligatoria y cupos",
+    "evidence": [
+      "backend/tests/export-operation-boundary.test.cjs",
+      "backend/tests/report-capacity-http.test.cjs"
+    ]
+  }
+},
+  "routes": [
+    ["GET","/","AppController.root","public","public","Sin datos financieros; no escritura de negocio"],
+    ["GET","/api/auth/me","AuthController.session","basic","auth","Lectura de identidad propia; HEAD no habilita perfil OTRO ni cambio obligatorio"],
+    ["GET","/api/catalogs/auditoria","CatalogsController.auditoria","catalog-admin","sensitive","Datos administrativos o sucursales/cuentas según alcance del actor"],
+    ["GET","/api/catalogs/auditoria/:id","CatalogsController.auditDetail","catalog-admin","sensitive","Datos administrativos o sucursales/cuentas según alcance del actor"],
+    ["GET","/api/catalogs/auditoria/estado-captura","CatalogsController.auditCapture","catalog-admin","sensitive","Datos administrativos o sucursales/cuentas según alcance del actor"],
+    ["GET","/api/catalogs/cuentas-bancarias","CatalogsController.cuentasBancarias","catalog-read","sensitive","Datos administrativos o sucursales/cuentas según alcance del actor"],
+    ["GET","/api/catalogs/currencies","CatalogsController.currencies","catalog-read","reference","Sin autoridad financiera adicional"],
+    ["GET","/api/catalogs/entidades-bancarias","CatalogsController.entidadesBancarias","catalog-read","reference","Sin autoridad financiera adicional"],
+    ["GET","/api/catalogs/monedas","CatalogsController.monedas","catalog-read","reference","Sin autoridad financiera adicional"],
+    ["GET","/api/catalogs/movimientos-bancarios","CatalogsController.movimientosBancarios","catalog-read","reference","Sin autoridad financiera adicional"],
+    ["GET","/api/catalogs/operational-entities","CatalogsController.operationalEntities","catalog-read","reference","Sin autoridad financiera adicional"],
+    ["GET","/api/catalogs/reglas-comisiones","CatalogsController.reglasComisiones","catalog-admin","sensitive","Datos administrativos o sucursales/cuentas según alcance del actor"],
+    ["GET","/api/catalogs/roles","CatalogsController.roles","catalog-admin","sensitive","Datos administrativos o sucursales/cuentas según alcance del actor"],
+    ["GET","/api/catalogs/sucursales","CatalogsController.sucursales","catalog-read","sensitive","Datos administrativos o sucursales/cuentas según alcance del actor"],
+    ["GET","/api/catalogs/usuarios","CatalogsController.usuarios","catalog-admin","sensitive","Datos administrativos o sucursales/cuentas según alcance del actor"],
+    ["GET","/api/directory","DirectoryController.list","directory-read","sensitive","Lectura compartida autorizada; escritura solo JEFA/CAJERO"],
+    ["GET","/api/directory/:id","DirectoryController.detail","directory-read","sensitive","Lectura compartida autorizada; escritura solo JEFA/CAJERO"],
+    ["GET","/api/dollar-purchases","DollarPurchasesController.list","finance","sensitive","Alcance por actor/sucursal/turno/registro y estado en servicio"],
+    ["GET","/api/health","HealthController.health","public","public","Sin datos financieros; no escritura de negocio"],
+    ["GET","/api/shifts","ShiftsController.list","shift-read","sensitive","Alcance de turno/sucursal/actor en servicio"],
+    ["GET","/api/shifts/:id","ShiftsController.detail","shift-read","sensitive","Alcance de turno/sucursal/actor en servicio"],
+    ["GET","/api/shifts/:id/handover-candidates","ShiftsController.handoverCandidates","shift-cashier","sensitive","Alcance de turno/sucursal/actor en servicio"],
+    ["GET","/api/shifts/:id/handover-preview","ShiftsController.handoverPreview","shift-cashier","sensitive","Alcance de turno/sucursal/actor en servicio"],
+    ["GET","/api/shifts/access","ShiftsController.access","shift-cashier","sensitive","Alcance de turno/sucursal/actor en servicio"],
+    ["GET","/api/shifts/current","ShiftsController.current","shift-read","sensitive","GET/HEAD puede inicializar arqueos ACTUAL faltantes; escritura protegida en servicio"],
+    ["GET","/api/shifts/dashboard","ShiftsController.dashboard","shift-admin","sensitive","Alcance de turno/sucursal/actor en servicio"],
+    ["GET","/api/shifts/handovers","ShiftsController.handoverList","shift-cash","sensitive","Alcance de turno/sucursal/actor en servicio"],
+    ["GET","/api/shifts/notifications","ShiftsController.notifications","shift-read","sensitive","Alcance de turno/sucursal/actor en servicio"],
+    ["GET","/api/shifts/open","ShiftsController.open","shift-read","sensitive","Alcance de turno/sucursal/actor en servicio"],
+    ["GET","/api/transactions","TransactionsController.list","finance","sensitive","Alcance por actor/sucursal/turno/registro y estado en servicio"],
+    ["GET","/api/transactions/:id/detail","TransactionsController.detail","finance","sensitive","Alcance por actor/sucursal/turno/registro y estado en servicio"],
+    ["GET","/api/transactions/:id/group-detail","TransactionsController.groupDetail","finance","sensitive","Alcance por actor/sucursal/turno/registro y estado en servicio"],
+    ["GET","/api/transactions/pending","TransactionsController.pending","finance","sensitive","Alcance por actor/sucursal/turno/registro y estado en servicio"],
+    ["GET","/api/transactions/pending/:id/payments","TransactionsController.pendingPayments","finance","sensitive","Alcance por actor/sucursal/turno/registro y estado en servicio"],
+    ["GET","/api/transactions/table","TransactionsController.table","finance","sensitive","Alcance por actor/sucursal/turno/registro y estado en servicio"],
+    ["GET","/api/transfers","TransfersController.list","transfer","sensitive","Alcance por actor/sucursal/turno/registro y estado en servicio"],
+    ["GET","/api/transfers/:id","TransfersController.detail","transfer","sensitive","Alcance por actor/sucursal/turno/registro y estado en servicio"],
+    ["GET","/api/transfers/context","TransfersController.context","transfer","sensitive","Alcance por actor/sucursal/turno/registro y estado en servicio"],
+    ["HEAD","/","AppController.root","public","public","Sin datos financieros; no escritura de negocio"],
+    ["HEAD","/api/auth/me","AuthController.session","account","auth","Lectura de identidad propia; HEAD no habilita perfil OTRO ni cambio obligatorio"],
+    ["HEAD","/api/catalogs/auditoria","CatalogsController.auditoria","catalog-admin","sensitive","Datos administrativos o sucursales/cuentas según alcance del actor"],
+    ["HEAD","/api/catalogs/auditoria/:id","CatalogsController.auditDetail","catalog-admin","sensitive","Datos administrativos o sucursales/cuentas según alcance del actor"],
+    ["HEAD","/api/catalogs/auditoria/estado-captura","CatalogsController.auditCapture","catalog-admin","sensitive","Datos administrativos o sucursales/cuentas según alcance del actor"],
+    ["HEAD","/api/catalogs/cuentas-bancarias","CatalogsController.cuentasBancarias","catalog-read","sensitive","Datos administrativos o sucursales/cuentas según alcance del actor"],
+    ["HEAD","/api/catalogs/currencies","CatalogsController.currencies","catalog-read","reference","Sin autoridad financiera adicional"],
+    ["HEAD","/api/catalogs/entidades-bancarias","CatalogsController.entidadesBancarias","catalog-read","reference","Sin autoridad financiera adicional"],
+    ["HEAD","/api/catalogs/monedas","CatalogsController.monedas","catalog-read","reference","Sin autoridad financiera adicional"],
+    ["HEAD","/api/catalogs/movimientos-bancarios","CatalogsController.movimientosBancarios","catalog-read","reference","Sin autoridad financiera adicional"],
+    ["HEAD","/api/catalogs/operational-entities","CatalogsController.operationalEntities","catalog-read","reference","Sin autoridad financiera adicional"],
+    ["HEAD","/api/catalogs/reglas-comisiones","CatalogsController.reglasComisiones","catalog-admin","sensitive","Datos administrativos o sucursales/cuentas según alcance del actor"],
+    ["HEAD","/api/catalogs/roles","CatalogsController.roles","catalog-admin","sensitive","Datos administrativos o sucursales/cuentas según alcance del actor"],
+    ["HEAD","/api/catalogs/sucursales","CatalogsController.sucursales","catalog-read","sensitive","Datos administrativos o sucursales/cuentas según alcance del actor"],
+    ["HEAD","/api/catalogs/usuarios","CatalogsController.usuarios","catalog-admin","sensitive","Datos administrativos o sucursales/cuentas según alcance del actor"],
+    ["HEAD","/api/directory","DirectoryController.list","directory-read","sensitive","Lectura compartida autorizada; escritura solo JEFA/CAJERO"],
+    ["HEAD","/api/directory/:id","DirectoryController.detail","directory-read","sensitive","Lectura compartida autorizada; escritura solo JEFA/CAJERO"],
+    ["HEAD","/api/dollar-purchases","DollarPurchasesController.list","finance","sensitive","Alcance por actor/sucursal/turno/registro y estado en servicio"],
+    ["HEAD","/api/health","HealthController.health","public","public","Sin datos financieros; no escritura de negocio"],
+    ["HEAD","/api/shifts","ShiftsController.list","shift-read","sensitive","Alcance de turno/sucursal/actor en servicio"],
+    ["HEAD","/api/shifts/:id","ShiftsController.detail","shift-read","sensitive","Alcance de turno/sucursal/actor en servicio"],
+    ["HEAD","/api/shifts/:id/handover-candidates","ShiftsController.handoverCandidates","shift-cashier","sensitive","Alcance de turno/sucursal/actor en servicio"],
+    ["HEAD","/api/shifts/:id/handover-preview","ShiftsController.handoverPreview","shift-cashier","sensitive","Alcance de turno/sucursal/actor en servicio"],
+    ["HEAD","/api/shifts/access","ShiftsController.access","shift-cashier","sensitive","Alcance de turno/sucursal/actor en servicio"],
+    ["HEAD","/api/shifts/current","ShiftsController.current","shift-read","sensitive","GET/HEAD puede inicializar arqueos ACTUAL faltantes; escritura protegida en servicio"],
+    ["HEAD","/api/shifts/dashboard","ShiftsController.dashboard","shift-admin","sensitive","Alcance de turno/sucursal/actor en servicio"],
+    ["HEAD","/api/shifts/handovers","ShiftsController.handoverList","shift-cash","sensitive","Alcance de turno/sucursal/actor en servicio"],
+    ["HEAD","/api/shifts/notifications","ShiftsController.notifications","shift-read","sensitive","Alcance de turno/sucursal/actor en servicio"],
+    ["HEAD","/api/shifts/open","ShiftsController.open","shift-read","sensitive","Alcance de turno/sucursal/actor en servicio"],
+    ["HEAD","/api/transactions","TransactionsController.list","finance","sensitive","Alcance por actor/sucursal/turno/registro y estado en servicio"],
+    ["HEAD","/api/transactions/:id/detail","TransactionsController.detail","finance","sensitive","Alcance por actor/sucursal/turno/registro y estado en servicio"],
+    ["HEAD","/api/transactions/:id/group-detail","TransactionsController.groupDetail","finance","sensitive","Alcance por actor/sucursal/turno/registro y estado en servicio"],
+    ["HEAD","/api/transactions/pending","TransactionsController.pending","finance","sensitive","Alcance por actor/sucursal/turno/registro y estado en servicio"],
+    ["HEAD","/api/transactions/pending/:id/payments","TransactionsController.pendingPayments","finance","sensitive","Alcance por actor/sucursal/turno/registro y estado en servicio"],
+    ["HEAD","/api/transactions/table","TransactionsController.table","finance","sensitive","Alcance por actor/sucursal/turno/registro y estado en servicio"],
+    ["HEAD","/api/transfers","TransfersController.list","transfer","sensitive","Alcance por actor/sucursal/turno/registro y estado en servicio"],
+    ["HEAD","/api/transfers/:id","TransfersController.detail","transfer","sensitive","Alcance por actor/sucursal/turno/registro y estado en servicio"],
+    ["HEAD","/api/transfers/context","TransfersController.context","transfer","sensitive","Alcance por actor/sucursal/turno/registro y estado en servicio"],
+    ["POST","/api/auth/change-password","AuthController.changePassword","basic","auth","Credenciales, sesión o perfil propio; efectos y auditoría según operación"],
+    ["POST","/api/auth/login","AuthController.login","public-auth","auth","Credenciales, sesión o perfil propio; efectos y auditoría según operación"],
+    ["POST","/api/auth/logout","AuthController.logout","basic","auth","Credenciales, sesión o perfil propio; efectos y auditoría según operación"],
+    ["POST","/api/auth/mfa/verify","AuthController.verifyMfa","public-auth","auth","Credenciales, sesión o perfil propio; efectos y auditoría según operación"],
+    ["POST","/api/auth/password-recovery/confirm","AuthController.confirmPasswordRecovery","public-auth","auth","Credenciales, sesión o perfil propio; efectos y auditoría según operación"],
+    ["POST","/api/auth/password-recovery/request","AuthController.requestPasswordRecovery","public-auth","auth","Credenciales, sesión o perfil propio; efectos y auditoría según operación"],
+    ["POST","/api/auth/profile-photo","AuthController.changeProfilePhoto","account","auth","Credenciales, sesión o perfil propio; efectos y auditoría según operación"],
+    ["POST","/api/catalogs/:resource","CatalogsController.saveNew","catalog-admin","admin","Solo recursos administrativos habilitados; recurso desconocido rechazado"],
+    ["POST","/api/catalogs/auditoria/exportaciones","CatalogsController.auditExport","catalog-export-event","export","Cajero solo apartados operativos; sección/formato se validan"],
+    ["POST","/api/catalogs/export/:resource","CatalogsController.exportRows","catalog-admin","export","Solo recursos exportables habilitados; alcance se revalida"],
+    ["POST","/api/catalogs/usuarios/:id/reset-password","CatalogsController.resetUserPassword","catalog-admin","admin","Sin autoridad financiera adicional"],
+    ["POST","/api/catalogs/usuarios/:id/revoke-sessions","CatalogsController.revokeSessions","catalog-admin","admin","Sin autoridad financiera adicional"],
+    ["POST","/api/directory","DirectoryController.create","directory-write","directory","Lectura compartida autorizada; escritura solo JEFA/CAJERO"],
+    ["POST","/api/shifts","ShiftsController.create","shift-admin","shift","Estado, actor, turno y concurrencia en servicio"],
+    ["POST","/api/shifts/:id/cancel-close-request","ShiftsController.cancelClose","shift-cashier","shift","Estado, actor, turno y concurrencia en servicio"],
+    ["POST","/api/shifts/:id/close","ShiftsController.close","shift-admin","shift","Estado, actor, turno y concurrencia en servicio"],
+    ["POST","/api/shifts/:id/close-request","ShiftsController.requestClose","shift-cashier","shift","Estado, actor, turno y concurrencia en servicio"],
+    ["POST","/api/shifts/:id/handover-difference","ShiftsController.handoverDifference","shift-cashier","shift","Estado, actor, turno y concurrencia en servicio"],
+    ["POST","/api/shifts/:id/handovers","ShiftsController.handoverPropose","shift-cashier","shift","Estado, actor, turno y concurrencia en servicio"],
+    ["POST","/api/shifts/:id/open-prepared","ShiftsController.openPrepared","shift-cashier","shift","Estado, actor, turno y concurrencia en servicio"],
+    ["POST","/api/shifts/:id/reject-close","ShiftsController.rejectClose","shift-admin","shift","Estado, actor, turno y concurrencia en servicio"],
+    ["POST","/api/shifts/dashboard/export","ShiftsController.exportDashboard","shift-admin","export","Estado, actor, turno y concurrencia en servicio"],
+    ["POST","/api/shifts/export","ShiftsController.exportRows","shift-cash","export","Estado, actor, turno y concurrencia en servicio"],
+    ["POST","/api/shifts/handovers/:id/:action","ShiftsController.handoverResolve","shift-cashier","shift","Acciones habilitadas en controlador; receptor/estado se validan"],
+    ["POST","/api/shifts/notifications/:id/acknowledge","ShiftsController.acknowledge","shift-read","shift","Marca notificación propia leída"],
+    ["POST","/api/transactions/:id/void","TransactionsController.voidTransaction","finance","financial","Alcance por actor/sucursal/turno/registro y estado en servicio"],
+    ["POST","/api/transactions/payment-draft","TransactionsController.paymentDraft","finance","financial","Liquidación propia vinculada a pendientes, saldos, método y turno"],
+    ["POST","/api/transactions/edit-draft","TransactionsController.editGroupDraft","finance","financial","Borrador de edición vinculado a registro, sesión, turno y versión"],
+    ["POST","/api/transactions/batch-draft","TransactionsController.batchDraft","draft-cashier","financial","Borrador propio, versión de sesión y turno. Lectura auditada sin contenido"],
+    ["POST","/api/transactions/batch","TransactionsController.createBatch","finance","financial","Alcance por actor/sucursal/turno/registro y estado en servicio"],
+    ["POST","/api/transactions/export","TransactionsController.exportRows","finance","export","Alcance por actor/sucursal/turno/registro y estado en servicio"],
+    ["POST","/api/transactions/export-filtered","TransactionsController.exportFiltered","finance","export","Alcance por actor/sucursal/turno/registro y estado en servicio"],
+    ["POST","/api/transactions/pending/:id/pay","TransactionsController.payPending","finance","financial","Alcance por actor/sucursal/turno/registro y estado en servicio"],
+    ["POST","/api/transactions/pending/:id/reopen","TransactionsController.reopenPendingPayment","finance","financial","Alcance por actor/sucursal/turno/registro y estado en servicio"],
+    ["POST","/api/transactions/pending/:id/reopen-batch","TransactionsController.reopenPayments","finance","financial","Alcance por actor/sucursal/turno/registro y estado en servicio"],
+    ["POST","/api/transactions/pending/pay-batch","TransactionsController.payPendingBatch","finance","financial","Alcance por actor/sucursal/turno/registro y estado en servicio"],
+    ["POST","/api/transfers/edit-draft","TransfersController.editTransferDraft","transfer","financial","Borrador de edición vinculado a registro, sesión, turno y versión"],
+    ["POST","/api/transfers/draft","TransfersController.transferDraft","transfer","financial","Borrador propio de transferencia con sesión y turno vigentes"],
+    ["POST","/api/transfers","TransfersController.create","transfer","financial","Alcance por actor/sucursal/turno/registro y estado en servicio"],
+    ["POST","/api/transfers/:id/void","TransfersController.void","transfer","financial","Alcance por actor/sucursal/turno/registro y estado en servicio"],
+    ["PUT","/api/catalogs/:resource/:id","CatalogsController.saveExisting","catalog-admin","admin","Solo recursos administrativos habilitados; recurso desconocido rechazado"],
+    ["PUT","/api/directory/:id","DirectoryController.update","directory-write","directory","Lectura compartida autorizada; escritura solo JEFA/CAJERO"],
+    ["PUT","/api/shifts/:id","ShiftsController.update","shift-admin","shift","Estado, actor, turno y concurrencia en servicio"],
+    ["PUT","/api/shifts/:id/account-balances","ShiftsController.saveBalances","shift-cash","shift","Estado, actor, turno y concurrencia en servicio"],
+    ["PUT","/api/shifts/:id/cash-count","ShiftsController.saveCashCount","shift-cash","shift","Estado, actor, turno y concurrencia en servicio"],
+    ["PUT","/api/shifts/:id/closed","ShiftsController.updateClosed","shift-admin","shift","Estado, actor, turno y concurrencia en servicio"],
+    ["PUT","/api/transactions/:id","TransactionsController.update","finance","financial","Alcance por actor/sucursal/turno/registro y estado en servicio"],
+    ["PUT","/api/transactions/:id/group","TransactionsController.updateGroup","finance","financial","Alcance por actor/sucursal/turno/registro y estado en servicio"],
+    ["PUT","/api/transfers/:id","TransfersController.update","transfer","financial","Alcance por actor/sucursal/turno/registro y estado en servicio"]
+  ]
+}

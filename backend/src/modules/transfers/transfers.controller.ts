@@ -1,4 +1,5 @@
-import { UseGuards } from '@nestjs/common';
+import { BatchDraftGateway } from '../transactions/batch-draft-gateway';
+import { Header, Optional, ServiceUnavailableException, UseGuards } from '@nestjs/common';
 import { FinancialRouteGuard } from '../../common/financial-route.guard';
 import { BadRequestException, Body, Controller, Get, Param, Post, Put, Req, UsePipes } from '@nestjs/common';
 import { RecordIdPipe } from '../../common/record-id.pipe';
@@ -10,7 +11,21 @@ import { TransfersService } from './transfers.service';
 @UseGuards(new FinancialRouteGuard('transfers'))
 @UsePipes(new RecordIdPipe())
 export class TransfersController {
-  constructor(private readonly transfers: TransfersService) {}
+  constructor(private readonly transfers: TransfersService,@Optional() private readonly drafts?:BatchDraftGateway) {}
+
+  @Post('edit-draft')
+  @Header('Cache-Control','no-store')
+  editTransferDraft(@Body() body:unknown,@Req() request:{user:AuthenticatedUser}){
+    if(!this.drafts)throw new ServiceUnavailableException();
+    return this.drafts.handle(request.user,body,true,this.transfers.authorizeTransferDraft.bind(this.transfers));
+  }
+
+  @Post('draft')
+  @Header('Cache-Control','no-store')
+  transferDraft(@Body() body:unknown,@Req() request:{user:AuthenticatedUser}){
+    if(!this.drafts)throw new ServiceUnavailableException();
+    return this.drafts.handle(request.user,body,true);
+  }
 
   @Get()
   list(@Req() request: { user: AuthenticatedUser }) {

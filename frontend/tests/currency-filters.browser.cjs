@@ -60,6 +60,7 @@ const shift={database_id:id,id:'TUR-000001',estado:'ABIERTO',id_sucursal:id,sucu
     await filter.getByRole('button',{name:currency,exact:true}).click();
     assert.equal(await filter.getByRole('button',{name:currency,exact:true}).getAttribute('aria-pressed'),'true');
     const code=currency==='C$'?'000001':'000002';
+    if(route==='pendientes')await page.getByText('PEN-'+code,{exact:true}).waitFor();
     assert.ok((await page.locator('tbody').last().innerText()).includes(route==='transacciones'?`0${currency==='C$'?1:2}`:code));
     await page.waitForFunction(()=>document.querySelectorAll('tbody tr').length===1);
     assert.equal(await page.locator('tbody tr').count(),1,`${route} filters rows by ${currency}`);

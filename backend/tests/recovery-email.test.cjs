@@ -27,6 +27,7 @@ test('recovery email uses configured sender, registered recipient and escaped na
   const payload = JSON.parse(request.body);
   assert.deepEqual(payload.to, ['registered@example.invalid']);
   assert.equal(payload.from, 'TEMO <accesos@notificaciones.example.invalid>');
+  assert.match(payload.text, /012345/);
   assert.match(payload.html, /012345/);
   assert.match(payload.html, /&lt;img/);
   assert.ok(!payload.html.includes('<img'));
@@ -155,7 +156,7 @@ test('account cooldown and rolling quota do not send, mutate codes or reveal ide
     const statements = [];
     const db = { query: async (sql, params) => {
       statements.push({ sql, params });
-      if (sql.includes('select u.id_usuario')) return { rows: [{ id: 'same-account' }] };
+      if (sql.includes('select u.id_usuario')) return { rows: [{ id: 'same-account', email: 'account@example.invalid' }] };
       if (sql.includes('select 1 from temo.usuarios')) return { rowCount: 1, rows: [{}] };
     if (sql.includes('cooling_down')) return { rows: [recent] };
       assert.match(sql, /pg_advisory_xact_lock/);
@@ -172,7 +173,7 @@ test('account cooldown and rolling quota do not send, mutate codes or reveal ide
 
 test('audit preparation failure returns generic response without sending any unusable email', async t => {
   let rolledBack = false;
-  const db = { query: async () => ({ rows: [{ id: 'user-id' }] }), transaction: async work => {
+  const db = { query: async () => ({ rows: [{ id: 'user-id', email: 'account@example.invalid' }] }), transaction: async work => {
     try { return await work({ query: async sql => {
       if (sql.includes('select 1 from temo.usuarios')) return { rowCount: 1, rows: [{}] };
     if (sql.includes('cooling_down')) return { rows: [{ requests: 0, cooling_down: false }] };
@@ -252,3 +253,25 @@ test('preview: emailed recovery survives audit, newest code works once and MFA r
       await client.end();
     }
   });
+
+test('invalid mailbox returns the same public response as an unknown account before issuing a code', async t => {
+  const fetchMock = t.mock.method(globalThis, 'fetch', async () => ({ok:true}));
+  let transactions = 0;
+  const request = rows => service({query: async () => ({rows}), transaction: async () => { transactions++; }}).requestPasswordRecovery('test','127.0.0.1','test');
+  const unknown = await request([]);
+  for (const email of ['a@example.invalid,b@example.invalid','Display <a@example.invalid>',
+    'a@example.invalid\r\nBcc: b@example.invalid','a..b@example.invalid','a@-example.invalid',
+    'a@localhost','a@domain..invalid','a@domain.invalid;', 'a'.repeat(65)+'@example.invalid']) {
+    assert.deepEqual(await request([{email}]),unknown);
+    await assert.rejects(service().sendRecoveryEmail(email,'Test','012345'), /Destinatario/);
+  }
+  assert.equal(transactions,0);
+  assert.equal(fetchMock.mock.callCount(),0);
+});
+
+test('a single mailbox with a plus tag keeps its original spelling', async t => {
+  const email='Test+alerts@sub.example.invalid';
+  const mock=t.mock.method(globalThis,'fetch',async()=>({ok:true}));
+  await service().sendRecoveryEmail(email,'Test','012345');
+  assert.deepEqual(JSON.parse(mock.mock.calls[0].arguments[1].body).to,[email]);
+});

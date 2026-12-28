@@ -3,7 +3,7 @@ const {transactionTableFixture}=require('./transaction-table-fixture.cjs');
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE_PATH||'playwright');
 const assert=require('node:assert/strict');
 const path=require('node:path');
-const base='http://127.0.0.1:3188';
+const base=process.env.TEMO_TEST_FALLBACK==='1'?'http://127.0.0.1:3196':'http://127.0.0.1:3188';
 const userId='11111111-1111-4111-8111-111111111111',shiftId='22222222-2222-4222-8222-222222222222';
 const ids=['33333333-3333-4333-8333-333333333333','44444444-4444-4444-8444-444444444444'];
 const transactionIds=['55555555-5555-4555-8555-555555555555','66666666-6666-4666-8666-666666666666'];
@@ -22,9 +22,10 @@ const transaction=index=>({database_id:transactionIds[index],id:`TRA-00000${inde
 (async()=>{
   const browser=await chromium.launch({headless:true,channel:process.platform==='win32'?'msedge':undefined});
   try{
-    for(const mode of ['single','cash','digital','mixed','transaction']){
-      const context=await browser.newContext({viewport:{width:1366,height:768},timezoneId:'America/Managua'});
-      const user={id:userId,fullName:'CAJERO QA',roleCode:'CAJERO',roleName:'Cajero',permissions:['VER_PENDING','VER_TRANSACTIONS','VER_CASH_COUNT']};
+    for(const mode of process.env.TEMO_TEST_ADMIN_ONLY==='1'?['outside','deposit']:['outside','deposit','single','cash','digital','mixed','transaction']){
+      const external=['outside','deposit'].includes(mode);
+      const context=await browser.newContext({viewport:mode==='deposit'?{width:1920,height:1080}:{width:1366,height:768},timezoneId:'America/Managua'});
+      const user={id:userId,fullName:'CAJERO QA',roleCode:external?'JEFA':'CAJERO',roleName:'Cajero',permissions:['VER_PENDING','VER_TRANSACTIONS','VER_CASH_COUNT']};
       await context.addInitScript(user=>{sessionStorage.setItem('temo:auth-token','synthetic-local-session');sessionStorage.setItem('temo:auth-user',JSON.stringify(user));},user);
       const attempts=[],errors=[];let paid=false,pendingReads=0;
       await context.route('**/api/**',async route=>{
@@ -37,16 +38,40 @@ const transaction=index=>({database_id:transactionIds[index],id:`TRA-00000${inde
           }
           paid=true;body={estado:'PAGADO',ids,method:'EFECTIVO'};
         }else if(p==='/auth/me')body={user};
-        else if(p==='/shifts/access')body={active:shift,prepared:null};
-        else if(p==='/shifts/current'||p===`/shifts/${shiftId}`)body=shift;
-        else if(p==='/shifts')body=[shift];
-        else if(p==='/transactions/pending'){pendingReads++;body=[0,1].map(index=>({...pending(index),...(paid?{estado:'PAGADO',saldo_pendiente:'0'}:{})}));}
+        else if(p==='/shifts/access')body={active:external?null:shift,prepared:null};
+        else if(p==='/shifts/current'||p===`/shifts/${shiftId}`)body=external?null:shift;
+        else if(p==='/shifts')body=external?[]:[shift];
+        else if(p==='/transactions/pending'){pendingReads++;body=[0,1].map(index=>({...pending(index),...(external?{estado_turno:"CERRADO",fecha_creacion:new Date(Date.now()-index*86400000).toISOString()}:{}),...(paid?{estado:'PAGADO',saldo_pendiente:'0'}:{})}));}
         else if(p==='/transactions/table')body=[transaction(0)];
         else if(p.endsWith('/detail'))body={transaction:transaction(0),rates:{buy:36.4,sell:37},settlement:{primaryRateKind:'COMPRA',changeRateKind:'COMPRA',expectedChange:{NIO:0,USD:0},primaryCounts:{NIO:[],USD:[]},changeCounts:{NIO:[],USD:[]}}};
         await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(transactionTableFixture(route.request().url(),body))});
       });
       const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));
       await page.goto(`${base}/#/${mode==='transaction'?'transacciones':'pendientes'}`);
+      if(external){
+        page.setDefaultTimeout(15000);
+        for(const code of ['PEN-000001','PEN-000002'])await page.getByLabel('Seleccionar '+code,{exact:true}).check();
+        await page.getByRole('button',{name:'Fuera de caja'}).click();
+        const dialog=page.getByRole('dialog',{name:'Cobro fuera de caja'});
+        await dialog.waitFor();
+        assert.equal(await dialog.locator('li').count(),2);
+        if(mode==='deposit'){
+          await dialog.getByLabel('Medio recibido').selectOption('DEPOSITO');
+          await dialog.getByLabel(/Referencia del depósito/).fill('QA-123');
+        }
+        assert.ok(await dialog.evaluate(d=>d.scrollWidth<=d.clientWidth&&d.getBoundingClientRect().bottom<=innerHeight));
+        await dialog.getByText('Confirmar cobro').evaluate(b=>{b.click();b.click();});
+        await dialog.getByText('Reintentar cobro').click();
+        await dialog.waitFor({state:'detached'});
+        await page.locator('.pending-table tbody tr').first().getByText('PAGADO',{exact:true}).waitFor();
+        assert.equal(attempts.length,2);
+        assert.deepEqual(attempts[0],attempts[1]);
+        assert.equal(attempts[0].scope,'ADMINISTRACION');
+        assert.equal(attempts[0].method,mode==='deposit'?'DEPOSITO':'EFECTIVO');
+        assert.deepEqual(errors,[]);
+        await context.close();console.log(mode,'OK');continue;
+      }
+      assert.equal(await page.getByRole('button',{name:'Fuera de caja'}).count(),0);
       if(mode==='transaction')await page.getByTitle('Liquidar pendiente',{exact:true}).click();
       else if(mode==='single')await page.locator('.pending-table tbody tr').first().getByTitle('Liquidar en efectivo',{exact:true}).click();
       else{

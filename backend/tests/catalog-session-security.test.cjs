@@ -42,6 +42,7 @@ test('administrative writes revalidate stored identity before mutations', { skip
       select id_rol,'Session','QA',$1,'not-a-login-credential',false from temo.roles where codigo='JEFA'
       returning id_usuario as id,version_sesion as "sessionVersion"`, ['catalog_session_' + randomUUID().replaceAll('-', '')])).rows[0];
     actor.roleCode = 'JEFA';
+    await c.query("insert into temo.usuario_mfa(id_usuario,secreto_cifrado) values($1,'synthetic-not-otp')", [actor.id]);
     const original = (await c.query('select id_rol from temo.usuarios where id_usuario=$1', [actor.id])).rows[0].id_rol;
     const count = async () => (await c.query('select count(*)::int n from temo.bitacora where id_usuario=$1', [actor.id])).rows[0].n;
     const scenarios = [
@@ -87,6 +88,7 @@ test('administrator identity lock serializes a concurrent revocation until the a
       select id_rol,'Concurrent','QA',$1,'not-a-login-credential',false from temo.roles where codigo='JEFA'
       returning id_usuario as id,version_sesion as "sessionVersion"`, ['catalog_lock_' + randomUUID().replaceAll('-', '')])).rows[0];
     actor.roleCode = 'JEFA';
+    await first.query("insert into temo.usuario_mfa(id_usuario,secreto_cifrado) values($1,'synthetic-not-otp')", [actor.id]);
     await first.query('begin');
     const service = new CatalogsService({ transaction: work => work(first) });
     const saved = await service.save('banks', undefined, { code: 'QALOCK', name: 'QA Lock' }, actor);
@@ -117,6 +119,7 @@ test('a revocation committed while catalog authorization waits is observed befor
       select id_rol,'Waiting','QA',$1,'not-a-login-credential',false from temo.roles where codigo='JEFA'
       returning id_usuario as id,version_sesion as "sessionVersion"`, ['catalog_wait_' + randomUUID().replaceAll('-', '')])).rows[0];
     actor.roleCode = 'JEFA';
+    await first.query("insert into temo.usuario_mfa(id_usuario,secreto_cifrado) values($1,'synthetic-not-otp')", [actor.id]);
     await first.query('begin');
     await first.query('update temo.usuarios set version_sesion=version_sesion+1 where id_usuario=$1', [actor.id]);
     await second.query('begin'); await second.query("set local statement_timeout='5s'");

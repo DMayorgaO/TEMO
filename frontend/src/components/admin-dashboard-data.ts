@@ -12,7 +12,10 @@ export type Balance = Account & {
 export type Settlement = {
   branch_id: string; branch: string; entity: 'PEX' | 'TELEDOLAR'; currency: Currency; income: string; expense: string;
 };
+export type CashDifference = { shift_id:string; branch_id:string; branch:string; cashier_id:string; cashier:string; state:string; registeredNio:number; differenceNio:number|null; differenceUsd:number|null; complete:boolean };
+export type PendingSummary = { branch_id:string; branch:string; cashier_id:string; cashier:string; currency:Currency; type:'POR_COBRAR'|'POR_ENTREGAR'; state:string; count:number; original:string; outstanding:string };
 export type DashboardData = {
+  observedAt?:string; cashDifferences?:CashDifference[]; pendings?:PendingSummary[];
   today: string; tableDay: string; from: string; to: string; counts: Count[]; accounts: Account[];
   banks: string[]; balances: Balance[]; lafise: Balance[]; reconciliation: Settlement[];
 };
@@ -97,4 +100,15 @@ export function reconciliationTotal(rows: ReconciliationRow[]): ReconciliationRo
     }
   }
   return total;
+}
+
+export function groupCashDifferences(rows: CashDifference[]) {
+  const groups = new Map<string,{id:string;branch:string;cashier:string;turns:number;complete:boolean;nio:number;usd:number}>();
+  for (const row of rows) {
+    const id = row.branch_id + ':' + row.cashier_id;
+    const value = groups.get(id) ?? {id,branch:row.branch,cashier:row.cashier,turns:0,complete:true,nio:0,usd:0};
+    value.turns++; value.complete = value.complete && row.complete && row.differenceNio !== null && row.differenceUsd !== null;
+    value.nio += row.differenceNio ?? 0; value.usd += row.differenceUsd ?? 0; groups.set(id,value);
+  }
+  return [...groups.values()].sort((a,b)=>a.branch.localeCompare(b.branch)||a.cashier.localeCompare(b.cashier));
 }

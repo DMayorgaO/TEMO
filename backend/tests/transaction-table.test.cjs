@@ -18,7 +18,8 @@ test('table and filtered export reject roles and password changes before queryin
 });
 test('filtered export includes all rows, requires live identity and mandatory audit, never truncates',async()=>{
  const rows=Array.from({length:31},(_,i)=>({database_id:String(i)}));let audit=true,queries=[];
- const db={query:async(sql,args)=>{queries.push({sql,args});return sql.includes('insert into temo.bitacora')?{rows:[],rowCount:audit?1:0}:{rows:[{total:31,rows,totals:{}}]};}};
+ const db={query:async(sql,args)=>{queries.push({sql,args});if(sql.startsWith('select 1 from temo.usuario_mfa'))return {rowCount:1};return sql.includes('insert into temo.bitacora')?{rows:[],rowCount:audit?1:0}:{rows:[{total:31,rows,totals:{}}]};}};
+ db.transaction=work=>work(db);
  const ctrl=new TransactionsController(db,{});assert.equal((await ctrl.exportFiltered({format:'EXCEL',query:{limit:'10',offset:'20'}},{user:admin})).length,31);
  assert.deepEqual(queries[0].args.slice(-2),[5001,0]);assert.equal(queries[1].args[3],31);
  audit=false;await assert.rejects(()=>ctrl.exportFiltered({format:'PDF',query:{}},{user:admin}),e=>e.getStatus()===403);

@@ -7,7 +7,7 @@ const config = { get: (key, fallback) => key === 'AUTH_SECRET' ? 'isolated-egres
 
 test('session guard excludes profile photo from SQL without caching permissions or revocation', async () => {
   const calls = [];
-  const row = { id: randomUUID(), username: 'test', role_code: 'CAJERO', session_version: 1, profile_photo: null };
+  const row = { id: randomUUID(), username: 'test', role_code: 'CAJERO', session_version: 1, profile_photo: null, permission_codes: [] };
   const auth = new AuthService({ query: async (sql, args) => { calls.push({ sql, args }); return { rows: [row] }; } }, config);
   const token = auth.issueToken({ id: row.id, username: row.username, sessionVersion: 1 });
   await auth.validateAccessToken(token);
@@ -66,7 +66,7 @@ test('current shift reuses its authorized row but refreshes all operational data
   let amount = 100;
   shifts.findCurrentShift = async received => { assert.equal(received, user); calls.push('authorized'); return shift; };
   shifts.findAuthorizedShift = async () => { throw new Error('redundant authorization row read'); };
-  shifts.ensureCurrentCashCount = async (id, userId) => { assert.equal(id, shift.database_id); assert.equal(userId, user.id); calls.push('ensure'); };
+  shifts.ensureCurrentCashCount = async (id, actor) => { assert.equal(id, shift.database_id); assert.equal(actor, user); calls.push('ensure'); };
   shifts.loadCashCounts = async id => { assert.equal(id, shift.database_id); calls.push('counts'); return { ACTUAL: { NIO: { total: amount } } }; };
   shifts.loadBalances = async () => { calls.push('balances'); return [{ system: amount }]; };
   shifts.loadAvailableAccounts = async id => { assert.equal(id, shift.id_sucursal); calls.push('accounts'); return []; };

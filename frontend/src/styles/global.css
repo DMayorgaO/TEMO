@@ -5504,3 +5504,30 @@ tbody tr:hover td {
 .copy-on-double-click:focus-visible { outline: 2px solid #247e76; outline-offset: 2px; border-radius: 4px; }
 .consolidation-table .copy-on-double-click { display: block; width: 100%; }
 .copy-on-double-click__feedback { position: absolute; z-index: 10; right: 0; bottom: 100%; padding: 4px 8px; border-radius: 5px; background: #244942; color: #fff; font-size: 12px; font-weight: 500; white-space: nowrap; pointer-events: none; }
+
+.external-payment.modal-panel { margin:auto; padding:0; border:0; color:inherit; max-height:90vh; overflow:auto; }
+.external-payment::backdrop {background:rgb(14 38 44 / 42%)}
+.external-payment ul {margin:0;padding:0;max-height:25vh;overflow:auto}
+.external-payment li {display:flex;justify-content:space-between;gap:8px;padding:7px 4px;border-bottom:1px solid #d7e5e2;overflow-wrap:anywhere}
+.external-payment li strong {white-space:nowrap}
+.table-consolidation__actions:has(>button:nth-child(4)) {grid-template-columns:repeat(2,auto)}
+
+.shift-opening-feedback {
+  position: fixed;
+  z-index: 3000;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  border: 1px solid #9fcfc4;
+  border-radius: 10px;
+  background: #e9f7f2;
+  color: #11584c;
+  box-shadow: 0 6px 20px #102c3926;
+}
+.shift-opening-feedback--error { background: #fff1ef; color: #912d26; border-color: #edb2aa; }

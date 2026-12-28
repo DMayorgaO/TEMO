@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PointerEvent, ReactNode } from 'react';
 import { CalendarDays, CalendarRange, Download, RefreshCw, SquareCheckBig, X } from 'lucide-react';
-import { bankBalances, calendarMonth, cashierCounts, filterCounts, reconciliationRows, reconciliationTotal, selectDayRange, weekdayLabel } from './admin-dashboard-data';
+import { bankBalances, groupCashDifferences, calendarMonth, cashierCounts, filterCounts, reconciliationRows, reconciliationTotal, selectDayRange, weekdayLabel } from './admin-dashboard-data';
 import type { Currency, DashboardData, ReconciliationRow } from './admin-dashboard-data';
 import './admin-dashboard.css';
 import { downloadExport, exportFilename } from '../utils/export-download';
@@ -59,7 +59,7 @@ function settlementCell(row: ReconciliationRow, field: 'income' | 'expense' | 'd
   }).join(' '), content: <ReconciliationAmounts row={row} field={field} visibleCurrencies={visibleCurrencies} /> };
 }
 
-export function AdminDashboard({ request }: { request: Request }) {
+export function AdminDashboard({ request, renderPendings }: { request: Request; renderPendings: (day: string) => ReactNode }) {
   const [data, setData] = useState<DashboardData | null>(null);
   const [range, setRange] = useState({ from: '', to: '' });
   const [day, setDay] = useState('');
@@ -181,7 +181,7 @@ export function AdminDashboard({ request }: { request: Request }) {
   const selectRange = (start: number, end: number, base: string[] = []) => {
     setSelectedDays([...new Set([...base, ...selectDayRange(points.map(point => point.day), start, end)])].sort());
   };
-  const selectSingleDay = (value: string) => { setSelectedDays([]); setDay(value); };
+  const selectSingleDay = (value: string) => { setSelectedDays([]); setDay(value); if (value && data && (value<data.from || value>data.to)) setRange(calendarMonth(value)); };
   useEffect(() => {
     const pending = pendingPng.current;
     if (!pending) return;
@@ -227,11 +227,21 @@ export function AdminDashboard({ request }: { request: Request }) {
     value[row.currency === 'NIO' ? 'nio' : 'usd'] += Number(row.difference); lafise.set(key, value);
   });
   const settlements = data ? reconciliationRows(data.reconciliation) : [];
+  const cashGroups = groupCashDifferences(data?.cashDifferences ?? []);
+  const cashBranches = [...new Set(cashGroups.map(row=>row.branch))];
+  const differenceCell = (amount:number,complete:boolean,currency:Currency):Cell => {
+    if (!complete) return {text:'Sin conteo completo',content:<span>Sin conteo completo</span>};
+    const rounded=Number(amount.toFixed(2));
+    const text=rounded===0?'Cuadrado':(rounded>0?'Sobra ':'Falta ')+money(Math.abs(rounded),currency);
+    return {text,content:<span className={rounded>0?'report-cash-surplus':rounded<0?'report-cash-shortage':'report-cash-balanced'}>{text}</span>};
+  };
   const toggleBank = (bank: string) => setBanks(previous => previous.includes(bank) ? previous.filter(value => value !== bank) : [...previous, bank]);
   const toggleCurrency = (currency: Currency) => setSelectedCurrencies(previous => previous.includes(currency) ? previous.filter(value => value !== currency) : [...previous, currency]);
 
   return <section className="admin-report" aria-label="Inicio del Administrador">
-    <header className="report-heading"><span>{data ? `Hoy · ${dateLabel(data.today)}` : 'Resumen del día'}</span><button className="icon-button" onClick={() => void refresh()} title="Actualizar" aria-label="Actualizar" disabled={loading}><RefreshCw size={16} /></button></header>
+    <header className="report-heading"><span>{data ? `Fecha consultada · ${dateLabel(data.tableDay)}` : 'Resumen del día'}</span><button className="icon-button" onClick={() => void refresh()} title="Actualizar" aria-label="Actualizar" disabled={loading}><RefreshCw size={16} /></button></header>
+    {data && <div className="report-day-filter"><label>Fecha general<input type="date" aria-label="Fecha general" value={day || data.tableDay} max={data.today} onChange={e=>selectSingleDay(e.target.value)} /></label><button className="report-today-button" aria-pressed={!day || day===data.today} onClick={()=>selectSingleDay('')}><CalendarDays size={14}/>Hoy</button><span>Resúmenes de la fecha seleccionada · estado al consultar{data.observedAt ? ' '+new Date(data.observedAt).toLocaleTimeString('es-NI',{timeZone:'America/Managua'}) : ''}</span></div>}
+    {loading && data && <p role="status">Actualizando. Los cuadros aún corresponden a {dateLabel(data.tableDay)}.</p>}
     {error && <p role="alert" className="login-error">{error} {data ? 'Se conservan los últimos datos cargados.' : ''}</p>}
     {!data ? <p role="status">{loading ? 'Cargando resumen…' : 'Resumen no disponible'}</p> : <>
       <div className="report-transaction-filters" aria-label="Filtros de transacciones">
@@ -241,13 +251,13 @@ export function AdminDashboard({ request }: { request: Request }) {
       </div>
       <div className="report-top">
         <section className="report-section"><header><h2>{tableDays.length > 1 ? `Transacciones de ${tableDays.length} días` : 'Transacciones del día'} <span>{daily.reduce((sum, row) => sum + row.total, 0)}</span></h2></header>
-          <div className="report-day-filter"><label>Día<input type="date" aria-label="Día de transacciones" value={tableDays.length === 1 ? tableDays[0] : ''} onChange={e => selectSingleDay(e.target.value)} /></label><button className="report-today-button" aria-pressed={tableDays.length === 1 && tableDays[0] === data.today} onClick={() => selectSingleDay('')}><CalendarDays size={14} />Hoy</button>{tableDays.length > 1 && <span className="report-selection-summary" role="status">{dateLabel(tableDays[0])} - {dateLabel(tableDays[tableDays.length - 1])}</span>}</div>
+          <p className="report-selection-summary">{tableDays.length>1 ? 'Comparación: '+tableDays.length+' días seleccionados en la gráfica. Los demás resúmenes usan la fecha general.' : 'Fecha general: '+dateLabel(data.tableDay)}</p>
           <ReportTable hiddenColumns={hiddenMoneyColumns(2,3)} headers={['Sucursal', 'Cajero', 'C$', '$', 'Total']} rows={daily.map(row => ({ id: `${row.branch_id}:${row.cashier_id}`, values: [row.branch, row.cashier, row.nio, row.usd, row.total] }))} selected={filter?.cashier ? `${filter.branch}:${filter.cashier}` : undefined} onSelect={(id, column) => {
             const row = daily.find(row => `${row.branch_id}:${row.cashier_id}` === id)!;
             setFilter({ branch: row.branch_id, cashier: column === 1 ? row.cashier_id : undefined, label: column === 1 ? `${row.branch} · ${row.cashier}` : row.branch });
           }} />
         </section>
-        <section className="report-section report-chart"><header><h2>Transacciones por día</h2><div className="report-chart-actions"><button className="icon-button" title="Mes completo" aria-label="Mes completo" aria-pressed={data.from===calendarMonth(data.from).from&&data.to===calendarMonth(data.from).to} disabled={loading} onClick={()=>{setSelectedDays([]);setHoveredDay(null);setRange(calendarMonth(range.from||data.from));}}><CalendarRange size={17}/></button><button className="icon-button" title="Seleccionar todos los días mostrados" aria-label="Seleccionar todos los días mostrados" aria-pressed={points.length > 0 && points.every(point => tableDays.includes(point.day))} disabled={loading || !points.length} onClick={() => setSelectedDays(points.map(point => point.day))}><SquareCheckBig size={17} /></button><button className="icon-button" title="Exportar en PNG" aria-label="Exportar en PNG" disabled={exporting || loading} onClick={() => void download()}><Download size={17} /></button></div></header>
+        <section className="report-section report-chart"><header><h2>Transacciones por día · comparación</h2><div className="report-chart-actions"><button className="icon-button" title="Mes completo" aria-label="Mes completo" aria-pressed={data.from===calendarMonth(data.from).from&&data.to===calendarMonth(data.from).to} disabled={loading} onClick={()=>{setSelectedDays([]);setHoveredDay(null);setRange(calendarMonth(range.from||data.from));}}><CalendarRange size={17}/></button><button className="icon-button" title="Seleccionar todos los días mostrados" aria-label="Seleccionar todos los días mostrados" aria-pressed={points.length > 0 && points.every(point => tableDays.includes(point.day))} disabled={loading || !points.length} onClick={() => setSelectedDays(points.map(point => point.day))}><SquareCheckBig size={17} /></button><button className="icon-button" title="Exportar en PNG" aria-label="Exportar en PNG" disabled={exporting || loading} onClick={() => void download()}><Download size={17} /></button></div></header>
           <div className="report-range"><label>Desde<input type="date" aria-label="Gráfica desde" value={range.from || data.from} onChange={e => { setSelectedDays([]); setHoveredDay(null); setRange({ from: e.target.value, to: range.to || data.to }); }} /></label><label>Hasta<input type="date" aria-label="Gráfica hasta" value={range.to || data.to} onChange={e => { setSelectedDays([]); setHoveredDay(null); setRange({ from: range.from || data.from, to: e.target.value }); }} /></label><button className="icon-button" title="Semana actual" aria-label="Semana actual" onClick={() => { setSelectedDays([]); setHoveredDay(null); setRange({ from: '', to: '' }); }}><CalendarDays size={17} /></button>{filter && <button className="icon-button" title="Quitar filtro de cajero o sucursal" aria-label="Quitar filtro" onClick={() => setFilter(null)}><X size={17} /></button>}</div>
           <div className="report-chart-scroll"><div className="report-chart-surface" style={{ minWidth: Math.max(280, points.length * 14 + 50) }}>
           <canvas ref={canvas} className="report-selectable-chart" tabIndex={0}
@@ -285,7 +295,12 @@ export function AdminDashboard({ request }: { request: Request }) {
       </div>
       <div className="report-bottom">
         <section className="report-section report-bank-balances"><h2>Saldos bancarios</h2><div className="report-branch-tables">{[...branchBalances].map(([id, branch]) => <div key={id} className="report-branch-table"><h3>{branch.name}</h3><ReportTable hiddenColumns={hiddenMoneyColumns(1,2)} headers={['Banco', 'C$', '$']} rows={branch.rows.map(row => ({ id: row.id, values: [row.entity, ...currencies.map(currency => ({ text: row.amounts[currency] == null ? '—' : money(row.amounts[currency]!, currency), content: <CurrencyAmount amount={row.amounts[currency]} currency={currency} /> }))] }))} /></div>)}{!branchBalances.size && <p className="report-empty">Sin cuentas activas</p>}</div></section>
-        <section className="report-section"><h2>Diferencias LAFISE</h2><ReportTable hiddenColumns={hiddenMoneyColumns(2,3)} headers={['Sucursal', 'Cajero', 'C$', '$']} rows={[...lafise].map(([id, row]) => ({ id, values: [row.branch, row.cashier, money(row.nio, 'NIO'), money(row.usd, 'USD')] }))} /><footer>Total {visibleCurrencies.map(currency=><strong key={currency}>{money([...lafise.values()].reduce((sum,row)=>sum+(currency==='NIO'?row.nio:row.usd),0),currency)}</strong>)}</footer></section>
+        <section className="report-section report-lafise"><h2>Diferencias LAFISE</h2><ReportTable hiddenColumns={hiddenMoneyColumns(2,3)} headers={['Sucursal', 'Cajero', 'C$', '$']} rows={[...lafise].map(([id, row]) => ({ id, values: [row.branch, row.cashier, money(row.nio, 'NIO'), money(row.usd, 'USD')] }))} /><footer>Total {visibleCurrencies.map(currency=><strong key={currency}>{money([...lafise.values()].reduce((sum,row)=>sum+(currency==='NIO'?row.nio:row.usd),0),currency)}</strong>)}</footer></section>
+        <section className="report-section report-cash-differences"><h2>Diferencias de efectivo</h2><p>Por turno de la fecha seleccionada, descontando la diferencia registrada. Turnos abiertos: último conteo guardado; cerrados: conteo de cierre.</p>
+          {cashBranches.map(branch=><div key={branch}><h3>{branch}</h3><ReportTable hiddenColumns={hiddenMoneyColumns(2,3)} headers={['Cajero','Turnos','C$','$ equivalente']} rows={cashGroups.filter(row=>row.branch===branch).map(row=>({id:row.id,values:[row.cashier,row.turns,differenceCell(row.nio,row.complete,'NIO'),differenceCell(row.usd,row.complete,'USD')]}))}/></div>)}
+          {!cashGroups.length && <p>Sin arqueos para esta fecha</p>}
+        </section>
+        <section className="report-section report-pending-summary"><p>Creados en la fecha seleccionada, con su estado actual.</p>{renderPendings(data.tableDay)}</section>
         <section className="report-section report-reconciliation"><h2>Teledolar + PEX</h2><ReportTable headers={['Banco / Sucursal', 'Envíos e ingresos', 'Pagos y egresos', 'Total']} rows={settlements.map(row => ({ id: row.id, settlement: row, values: [{ text: `${row.entity} ${row.branch}`, content: <div className="report-bank-label"><strong>{row.entity}</strong><small>{row.branch}</small></div> }, settlementCell(row, 'income',visibleCurrencies), settlementCell(row, 'expense',visibleCurrencies), settlementCell(row, 'difference',visibleCurrencies)] }))} footer={visible => {
           const total = reconciliationTotal(visible.map(row => row.settlement));
           return <tr><td>TOTAL</td>{(['income', 'expense', 'difference'] as const).map(field => <td key={field}><ReconciliationAmounts row={total} field={field} visibleCurrencies={visibleCurrencies} /></td>)}</tr>;

@@ -45,5 +45,34 @@ test('administrator legacy session cannot bypass MFA', async () => {
   service.loadUser = async () => ({ sessionVersion: 1, roleCode: 'JEFA', id: payload().sub });
   await assert.rejects(service.validateAccessToken(sign(payload())), error => error.getStatus() === 401);
   assert.equal(queries(), 0);
-  await assert.rejects(service.validateAccessToken(sign({ ...payload(), mfa: true })), error => error.getStatus() === 401);
+  const missingEnrollment = makeService().service;
+  await assert.rejects(missingEnrollment.validateAccessToken(sign({ ...payload(), mfa: true })), error => error.getStatus() === 401);
+});
+
+test('default sessions last thirteen hours, expire exactly on time and still honor revocation', async () => {
+  const realNow=Date.now;let now=Date.UTC(2026,10,27,14,25,0);Date.now=()=>now;
+  try {
+    const {service}=makeService();
+    const actor={id:payload().sub,username:'test',sessionVersion:1,roleCode:'CAJERO'};
+    service.loadUser=async()=>actor;
+    const token=service.issueToken(actor),claims=JSON.parse(Buffer.from(token.split('.')[1],'base64url'));
+    assert.equal(claims.exp-claims.iat,46800);
+    now+=46800*1000-1000;assert.equal((await service.validateAccessToken(token)).sessionVersion,1);
+    service.loadUser=async()=>({...actor,sessionVersion:2});
+    await assert.rejects(service.validateAccessToken(token),e=>e.getStatus()===401);
+    service.loadUser=async()=>actor;now+=1000;
+    await assert.rejects(service.validateAccessToken(token),e=>e.getStatus()===401);
+  }finally{Date.now=realNow;}
+});
+
+test('configured duration remains respected and existing eight-hour tokens are not extended', async () => {
+  const realNow=Date.now;let now=Date.UTC(2026,10,27,14,25,0);Date.now=()=>now;
+  try {
+    const configured=new AuthService({}, {get:(key,fallback)=>key==='AUTH_SECRET'?secret:key==='AUTH_TOKEN_HOURS'?'8':fallback});
+    const actor={id:payload().sub,username:'test',sessionVersion:1,roleCode:'CAJERO'};
+    const token=configured.issueToken(actor),claims=JSON.parse(Buffer.from(token.split('.')[1],'base64url'));
+    assert.equal(claims.exp-claims.iat,28800);
+    const {service}=makeService();service.loadUser=async()=>actor;now+=28800*1000;
+    await assert.rejects(service.validateAccessToken(token),e=>e.getStatus()===401);
+  }finally{Date.now=realNow;}
 });

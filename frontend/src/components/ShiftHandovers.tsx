@@ -59,7 +59,7 @@ function BalanceTables({snapshot}:{snapshot:Snapshot}) {
   </div></section>;
 }
 
-export function ShiftHandovers({userId,shiftId,request,prepare,onChanged,onOpenChange,onRegistered}:{userId:string;shiftId?:string;request:Request;prepare?:()=>Promise<void>;onChanged:()=>void;onOpenChange?:(open:boolean)=>void;onRegistered?:(value:string)=>void}) {
+export function ShiftHandovers({userId,shiftId,request,prepare,onChanged,onReceived,onOpenChange,onRegistered}:{userId:string;shiftId?:string;request:Request;prepare?:()=>Promise<void>;onChanged:()=>void;onReceived?:()=>void;onOpenChange?:(open:boolean)=>void;onRegistered?:(value:string)=>void}) {
   const [items,setItems]=useState<Handover[]>([]);
   const [open,setOpen]=useState(false);
   const [busy,setBusy]=useState(false);
@@ -131,6 +131,7 @@ export function ShiftHandovers({userId,shiftId,request,prepare,onChanged,onOpenC
       }else if(action==='send'){
         await request(`/shifts/${shiftId}/handovers`,{method:'POST',body:JSON.stringify({requestId:requestId.current,receiverId:receiver,expectedVersion:preview?.version,observations,mode})});
       }else if(current){await request(`/shifts/handovers/${current.id_traspaso}/${action}`,{method:'POST'});}
+      if(action==='accept'&&current){setOpen(false);onReceived?.();onChanged();return;}
       const latest=await request<Handover[]>('/shifts/handovers');setItems(latest);
       setOpen(false);onChanged();
     }catch(failure){setError(failure instanceof Error?failure.message:'No se pudo completar el traspaso.');}

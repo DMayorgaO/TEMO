@@ -1,0 +1,8 @@
+{
+  "relations": [
+    {"schema":"temo","name":"borradores_lote","kind":"r","privileges":["SELECT","INSERT","UPDATE","DELETE"],"reason":["BatchDraftStore, limpieza y triggers de confirmación y revocación"]}
+  ],
+  "functions": [
+    {"schema":"temo","name":"descartar_borradores_lote","arguments":"","definer":false,"execute":false,"definitionSha256":"b2a6d8bb7d9a5be785d3f689579dcd9912447e57a4cabc55c46c74470b8ddd44"}
+  ]
+}

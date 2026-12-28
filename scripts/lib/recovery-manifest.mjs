@@ -8,6 +8,22 @@ export function quoteRecoveryIdentifier(name) {
 export function normalizeRecoveryDefinition(entry) {
   // PostgreSQL 18 reparses these known CHECKs with element casts instead of an array cast.
   // Accept only the exact equivalent forms; never rewrite arbitrary SQL or ignore CHECKs.
+  if (entry.kind === 'trigger') {
+    for (const [trigger, values] of [
+      ['borrar_edicion_confirmada', ['EDITAR_GRUPO', 'EDITAR_TRANSFERENCIA']],
+      ['borrar_liquidacion_confirmada', ['LIQUIDAR_PENDIENTE', 'LIQUIDAR_PENDIENTES']],
+    ]) {
+      if (entry.name !== 'solicitudes_financieras.' + trigger) continue;
+      const head = 'CREATE TRIGGER ' + trigger + ' AFTER INSERT ON temo.solicitudes_financieras FOR EACH ROW WHEN (((new.operacion)::text = ANY (';
+      const tail = '))) EXECUTE FUNCTION descartar_borradores_lote()';
+      const literals = values.map(v => "'" + v + "'::character varying");
+      const elements = literals.map(v => '(' + v + ')::text').join(', ');
+      if (entry.definition === head + 'ARRAY[' + elements + ']' + tail) {
+        return { ...entry, definition: head + '(ARRAY[' + literals.join(', ') + '])::text[]' + tail };
+      }
+    }
+    return entry;
+  }
   const checks = {
     'notificaciones_usuarios.ck_notificaciones_tipo': ['tipo', [
       ['PENDIENTE_PAGADO', 'TRANSFERENCIA_REGISTRADA'],

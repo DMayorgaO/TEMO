@@ -140,3 +140,22 @@ test('handover and receipt CHECK normalization preserves every allowed value and
     assert.deepEqual(normalizeRecoveryDefinition({...entry,definition:expected}),{...entry,definition:expected});
   }
 });
+
+test('only two exact equivalent draft trigger casts survive recovery normalization',async()=>{
+  const {normalizeRecoveryDefinition:normalize}=await import('../../scripts/lib/recovery-manifest.mjs');
+  for(const [name,a,b] of [['borrar_edicion_confirmada','EDITAR_GRUPO','EDITAR_TRANSFERENCIA'],
+    ['borrar_liquidacion_confirmada','LIQUIDAR_PENDIENTE','LIQUIDAR_PENDIENTES']]){
+    const head='CREATE TRIGGER '+name+' AFTER INSERT ON temo.solicitudes_financieras FOR EACH ROW WHEN (((new.operacion)::text = ANY (';
+    const tail='))) EXECUTE FUNCTION descartar_borradores_lote()';
+    const entry={kind:'trigger',name:'solicitudes_financieras.'+name,
+      definition:head+"ARRAY[('"+a+"'::character varying)::text, ('"+b+"'::character varying)::text]"+tail};
+    const canonical=head+"(ARRAY['"+a+"'::character varying, '"+b+"'::character varying])::text[]"+tail;
+    assert.equal(normalize(entry).definition,canonical);
+    assert.equal(normalize(normalize(entry)).definition,canonical);
+    for(const value of [a,b,'AFTER INSERT','descartar_borradores_lote','new.operacion','temo.solicitudes_financieras']){
+      const changed={...entry,definition:entry.definition.replace(value,'DIFFERENT')};
+      assert.deepEqual(normalize(changed),changed);
+    }
+    assert.equal(normalize({...entry,name:'another'}).definition,entry.definition);
+  }
+});

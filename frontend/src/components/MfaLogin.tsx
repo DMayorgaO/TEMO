@@ -69,6 +69,7 @@ export function MfaLogin<T extends { recoveryCodes?: string[] }>({ challenge, ve
             value={code} onChange={event => setCode(recovery ? event.target.value.toUpperCase().replace(/[^A-F0-9-]/g, '').slice(0, 27) : event.target.value.replace(/\D/g, '').slice(0, 6))}
             minLength={recovery ? 24 : 6} maxLength={recovery ? 27 : 6} pattern={recovery ? '[A-Fa-f0-9-]{24,27}' : '[0-9]{6}'} required />
         </label>
+        {recovery && <p className="muted-copy" role="status">Al usar el código se cerrarán tus sesiones anteriores. Los borradores guardados que sigan vigentes conservarán su vencimiento.</p>}
         {error && <p className="login-error" role="alert">{error}</p>}
         <button type="submit" className="primary-button login-submit" disabled={saving}><ShieldCheck size={18} />{saving ? 'Verificando...' : challenge.enrollment ? 'Activar y verificar' : 'Verificar'}</button>
         {!challenge.enrollment && <button type="button" className="login-recovery-link" disabled={saving} onClick={() => { setRecovery(!recovery); setCode(''); setError(''); }}>{recovery ? 'Usar VIP Access' : 'Usar código de recuperación'}</button>}

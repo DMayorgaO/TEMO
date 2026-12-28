@@ -23,17 +23,25 @@ test('successful sensitive read audits actor and record without response data or
   assert.equal(calls.length, 2);
 });
 
-test('public, polling notifications, writes and failed reads do not produce success audit', async () => {
+test('public reference data, writes and failed reads do not produce success audit', async () => {
   const calls = [];
   const interceptor = new SensitiveReadInterceptor({ query: async (...args) => {calls.push(args);return {rowCount:1};} });
   for (const request of [
     { method: 'GET', route: { path: '/api/catalogs/usuarios' } },
-    { method: 'GET', user: { id: actor }, route: { path: '/api/shifts/notifications' } },
+    { method: 'GET', user: { id: actor }, route: { path: '/api/catalogs/currencies' } },
     { method: 'POST', user: { id: actor }, route: { path: '/api/transactions' } },
   ]) await lastValueFrom(interceptor.intercept(host(request), { handle: () => of([]) }));
   await assert.rejects(lastValueFrom(interceptor.intercept(host({ method: 'GET', user: { id: actor }, route: { path: '/api/catalogs/usuarios' } }),
     { handle: () => throwError(() => new Error('denied')) })));
   assert.equal(calls.length, 0);
+});
+
+test('notification polling is audited once per grouping window without copying its content',async()=>{
+ const calls=[];const interceptor=new SensitiveReadInterceptor({query:async(...args)=>{calls.push(args);return {rowCount:1};}});
+ const request={method:'GET',user:{id:actor},route:{path:'/api/shifts/notifications'},ip:'127.0.0.1'};
+ for(let i=0;i<20;i++)await lastValueFrom(interceptor.intercept(host(request),{handle:()=>of([{amount:987.65,customer:'private-notification'}])}));
+ assert.equal(calls.length,1);assert.equal(calls[0][1][2],'/api/shifts/notifications');
+ assert.ok(!JSON.stringify(calls).includes('private-notification'));assert.ok(!JSON.stringify(calls).includes('987.65'));
 });
 
 test('paginated transaction reads retain auxiliary audit without recording filters',async()=>{

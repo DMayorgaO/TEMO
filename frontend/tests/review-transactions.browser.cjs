@@ -92,6 +92,8 @@ const open={...review,database_id:openId,id:'TUR-000101',estado:'ABIERTO'};
     assert.equal(transferAttempts[0].requestId,transferAttempts[1].requestId);
     assert.equal(transferAttempts[0].amount,100);
     await transfer.getByRole('button',{name:'Cancelar',exact:true}).click();
+    await page.getByRole('button',{name:'Cerrar y revisar',exact:true}).click();
+    await transfer.waitFor({state:'hidden'});
     acknowledge=true;
     await page.goto('http://127.0.0.1:3188/#/transacciones');
     await page.getByLabel('Turno de la transacción').waitFor();

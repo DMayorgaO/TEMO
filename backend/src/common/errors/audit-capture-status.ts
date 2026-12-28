@@ -1,3 +1,4 @@
+import { securityAlerts } from '../security-alerts';
 export type CaptureEvent = 'ACCESO_DENEGADO' | 'LECTURA_SENSIBLE';
 type Counters = {
   attempted: number; recorded: number; grouped: number; rejected: number; overloaded: number;
@@ -12,5 +13,5 @@ export function captureCounters(event: CaptureEvent) { return counters[event]; }
 
 export function auditCaptureStatus() {
   const categories = {ACCESO_DENEGADO:{...counters.ACCESO_DENEGADO},LECTURA_SENSIBLE:{...counters.LECTURA_SENSIBLE}};
-  return {scope:'current-process',startedAt,hasObservedGaps:Object.values(categories).some(row=>row.failed>0||row.overloaded>0),categories};
+  return {scope:'current-process',startedAt,alerts:securityAlerts.diagnostics(),hasObservedGaps:Object.values(categories).some(row=>row.failed>0||row.overloaded>0),categories};
 }

@@ -13,6 +13,8 @@ import { ExportLimitInterceptor } from './common/export-limit.interceptor';
 import { ReadWorkloadInterceptor } from './common/read-workload.interceptor';
 import { sanitizeBodyParserError } from './common/errors/body-parser-error';
 import { parseCorsOrigins } from './config/cors-origins';
+import { runSessionOperationScope } from './common/session-operation-scope';
+import { SensitiveResponseInterceptor } from './common/sensitive-response.interceptor';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, { bodyParser: false });
@@ -22,11 +24,24 @@ async function bootstrap() {
     config.get<string>('APP_ENV', 'development') !== 'development');
 
   const server = app.getHttpAdapter().getInstance() as { set: (key: string, value: unknown) => void };
-  server.set('trust proxy', 1);
+  app.use((_request: Request, _response: Response, next: NextFunction) => runSessionOperationScope(next));
+  const development = config.get<string>('APP_ENV', 'development') === 'development';
+  const localProxy = development && process.env.TEMO_DEVELOPMENT_LOOPBACK === '1';
+  server.set('trust proxy', development ? (localProxy ? 'loopback' : false) : 1);
   app.use(helmet({ frameguard: { action: 'deny' }, contentSecurityPolicy: {
     useDefaults: false,
     directives: { defaultSrc: ["'none'"], baseUri: ["'none'"], frameAncestors: ["'none'"], formAction: ["'none'"] },
   } }));
+  app.use((request: Request, response: Response, next: NextFunction) => {
+    const origin = request.headers.origin;
+    response.vary('Origin');
+    if (origin !== undefined && !configuredOrigins.includes(origin)) {
+      response.setHeader('Cache-Control', 'no-store');
+      response.status(403).end();
+      return;
+    }
+    next();
+  });
   // Incluso los rechazos tempranos deben ser legibles desde el frontend.
   app.enableCors({
     origin: configuredOrigins.length ? configuredOrigins : false,
@@ -81,9 +96,11 @@ async function bootstrap() {
     exclude: [{ path: '', method: RequestMethod.GET }],
   });
   app.useGlobalFilters(new AppExceptionFilter(app.get(DatabaseService)));
-  app.useGlobalInterceptors(new ReadWorkloadInterceptor(), new ExportLimitInterceptor(), new SensitiveReadInterceptor(app.get(DatabaseService)));
+  // Audit successful reads only after the final identity check permits delivery.
+  app.useGlobalInterceptors(new ReadWorkloadInterceptor(), new ExportLimitInterceptor(),
+    new SensitiveReadInterceptor(app.get(DatabaseService)), new SensitiveResponseInterceptor(app.get(DatabaseService)));
 
-  const bindHost=config.get<string>('APP_ENV')==='development'&&process.env.TEMO_DEVELOPMENT_LOOPBACK==='1'?'127.0.0.1':'0.0.0.0';
+  const bindHost=localProxy?'127.0.0.1':'0.0.0.0';
   await app.listen(port, bindHost);
 }
 

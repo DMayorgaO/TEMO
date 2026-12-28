@@ -37,6 +37,11 @@ test('pending payment receipts and permissions: isolated preview, all changes ro
     const branch=(await c.query(`select s.id_sucursal as id,s.nombre from temo.sucursales s join temo.cuentas_sucursales cs using(id_sucursal)
       join temo.cuentas_bancarias cb using(id_cuenta) join temo.entidades_bancarias e using(id_entidad) join temo.monedas m using(id_moneda)
       where s.estado='ACTIVO' and cb.estado='ACTIVO' and e.codigo='BAC' and m.codigo='NIO' limit 1`)).rows[0];
+    if (process.env.TEMO_TEST_EXPLICIT_PROFILE === '1') {
+      assert.notEqual(process.env.TEMO_TEST_RESTRICTED_ROLE, '1', 'Choose one SQL profile');
+      const {createExplicitPreviewRole, scopeDatabase} = require('./helpers/explicit-sql-profile.cjs');
+      scopeDatabase(c, db, await createExplicitPreviewRole(c));
+    }
     const shifts=new ShiftsService(db),payments=new TransactionsService(db);
     async function owner(scope=branch){
       const username='qa_payment_'+randomUUID().replaceAll('-','');
@@ -156,6 +161,50 @@ test('pending payment receipts and permissions: isolated preview, all changes ro
       await assert.rejects(payments.payPending(id,input,b.actor),e=>e.getStatus()===409);
       await assert.rejects(payments.reopenPaymentBatch(id,[result.paymentId],admin),e=>e.getStatus()===403);
       await assert.rejects(payments.reopenPendingPayment(id,admin),e=>[403,409].includes(e.getStatus()));
+    });
+    await t.test('administrative receipts outside closed shifts, across dates, with no cash or bank posting',async()=>{
+      const {administrativePayment}=require('../dist/modules/transactions/administrative-payment');
+      const unit=await owner();
+      const ids=[await pending(unit),await pending(unit),await pending(unit)];
+      const dollar=await pending(unit,10,{currencyCode:'USD'});
+      const payable=await pending(unit,10,{movementCode:'RE'});
+      const extra=async id=>{
+        const {rows:[row]}=await c.query('select id_pendiente id,id_transaccion as transaction,saldo_pendiente::text balance,fecha_modificacion modified from temo.pagos_pendientes where id_pendiente=$1',[id]);
+        return {...row,modified:row.modified.toISOString(),shift:unit.shift.database_id};
+      };
+      const usd=await extra(dollar),outgoing=await extra(payable);
+      await c.query("update temo.pagos_pendientes set fecha_creacion=fecha_creacion-interval '2 days' where id_pendiente=$1",[ids[0]]);
+      const items=(await c.query(`select id_pendiente id,id_transaccion as transaction,saldo_pendiente::text balance,
+        fecha_modificacion modified from temo.pagos_pendientes where id_pendiente=any($1::uuid[]) order by fecha_creacion`,[ids])).rows
+        .map(row=>({...row,modified:row.modified.toISOString(),shift:unit.shift.database_id}));
+      const body={scope:'ADMINISTRACION',confirmed:true,currency:'NIO',method:'EFECTIVO',requestId:randomUUID(),items:items.slice(0,2)};
+      const send=(input,user=admin)=>payments.payPendingBatch(administrativePayment.parse(input),user);
+      for(const patch of [{confirmed:false},{items:[items[0],items[0]]},{method:'MIXTO'},{userId:admin.id}])
+        assert.equal(administrativePayment.safeParse({...body,...patch}).success,false);
+      await assert.rejects(send(body),e=>e.getStatus()===409);
+      await c.query("update temo.turnos set estado='CERRADO' where id_turno=$1",[unit.shift.database_id]);
+      const snapshot=async()=> (await c.query(`select (select count(*) from temo.movimientos_efectivo) cash,
+        (select count(*) from temo.movimientos_cuentas) bank,(select count(*) from temo.transacciones) tx,
+        (select count(*) from temo.turnos) shifts,(select count(*) from temo.arqueos) counts,
+        (select count(*) from temo.abonos_pendientes) payments`)).rows[0];
+      const before=await snapshot();
+      await assert.rejects(send(body,unit.actor),e=>e.getStatus()===403);
+      for(const patch of [{items:[outgoing]},{items:[usd,items[0]]},{items:[{...items[0],modified:'2001-01-01T00:00:00Z'}]},{currency:'USD'},{items:[items[0],{...items[1],balance:'11'}]}])
+        await assert.rejects(send({...body,...patch}),e=>e.getStatus()===409);
+      for(const step of ['audit','receipt']){
+        failure=step;
+        try{await assert.rejects(send(body),/unavailable/);}finally{failure='';}
+        assert.deepEqual(await snapshot(),before);
+      }
+      const result=await send(body);
+      assert.deepEqual(await send(body),result);
+      await assert.rejects(send({...body,requestId:randomUUID()}),e=>e.getStatus()===409);
+      await send({...body,items:[items[2]],requestId:randomUUID(),method:'DEPOSITO',reference:'QA-001'});
+      await send({...body,items:[usd],currency:'USD',requestId:randomUUID()});
+      assert.deepEqual(await snapshot(),{...before,payments:String(Number(before.payments)+4)});
+      assert.equal((await c.query("select estado from temo.pagos_pendientes where id_pendiente=$1",[payable])).rows[0].estado,'PENDIENTE');
+      assert.equal((await c.query(`select 1 from temo.pagos_pendientes p join temo.abonos_pendientes a using(id_pendiente)
+        where p.id_pendiente=any($1::uuid[]) and p.estado='PAGADO' and p.saldo_pendiente=0 and a.id_turno_aplicacion is null`,[ids])).rowCount,3);
     });
     await t.test('reopening individual payment invalidates old receipt; review shift does not accept new liquidations',async()=>{
       await payments.reopenPendingPayment(firstId,a.actor);

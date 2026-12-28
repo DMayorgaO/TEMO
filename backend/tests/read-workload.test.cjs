@@ -73,3 +73,31 @@ test('HEAD reports share global and per-actor slots with GET and release on fail
  }
  assert.equal(limiter.active,0);assert.equal(limiter.activeActors.size,0);
 });
+
+test('pending GET and HEAD share actor slots with every export family',async()=>{
+ const limiter=new ReadWorkloadInterceptor(),source=new Subject(),subscriptions=[];
+ const exports=['/api/transactions/export','/api/transactions/export-filtered','/api/shifts/export','/api/shifts/dashboard/export','/api/catalogs/export/:resource','/api/catalogs/auditoria/exportaciones'];
+ try{
+  for(let i=0;i<4;i++)subscriptions.push(limiter.intercept(host('actor','/api/transactions/pending',i%2?'GET':'HEAD'),{handle:()=>source}).subscribe());
+  for(const route of exports)await assert.rejects(lastValueFrom(limiter.intercept(host('actor',route,'POST'),{handle:()=>of([])})),e=>e.getStatus()===429);
+  await lastValueFrom(limiter.intercept(host('other','/api/transactions/pending'),{handle:()=>of([])}));
+ }finally{subscriptions.forEach(s=>s.unsubscribe());}
+ assert.equal(limiter.active,0);assert.equal(limiter.activeActors.size,0);
+ for(const route of exports){
+  await assert.rejects(lastValueFrom(limiter.intercept(host('actor',route,'POST'),{handle:()=>{throw Error('sync export');}})),/sync export/);
+  const subscription=limiter.intercept(host('actor',route,'POST'),{handle:()=>source}).subscribe();subscription.unsubscribe();
+ }
+ assert.equal(limiter.active,0);assert.equal(limiter.activeActors.size,0);
+});
+
+test('workload policy uses exact methods and server templates, excluding financial mutations',()=>{
+ const {isReportWorkload,isExportRequest}=require('../dist/common/report-workload-policy');
+ for(const path of ['/api/transactions/batch','/api/transactions/pending/pay-batch','/api/shifts/:id/close','/api/transfers','/api/directory']){
+  for(const method of ['POST','PATCH','DELETE'])assert.equal(isReportWorkload(method,path),false);
+ }
+ assert.equal(isReportWorkload('POST','/api/transactions/pending'),false);
+ assert.equal(isReportWorkload('GET','/api/transactions/export'),false);
+ assert.equal(isExportRequest('POST','/api/catalogs/export/:resource'),true);
+ assert.equal(isExportRequest('POST','/api/catalogs/export/roles'),false,'use registered route template');
+ assert.equal(isExportRequest('POST','/api/transactions/export-extra'),false);
+});

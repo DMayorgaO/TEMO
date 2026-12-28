@@ -61,13 +61,15 @@ test('password change refuses role/version drift rather than minting an MFA admi
   const actor = { id: randomUUID(), roleCode: 'CAJERO', sessionVersion: 3 };
   const calls = [];
   const db = { transaction: async work => work({ query: async (sql, params) => {
-    calls.push([sql, params]); return { rows: sql.includes('returning') ? [{ id: actor.id, username: 'TEST' }] : [] };
+    calls.push([sql, params]); return { rowCount:1, rows: sql.includes('returning') ? [{ id: actor.id, username: 'TEST' }] : [] };
   } }) };
   const auth = new AuthService(db, { get: (key, fallback) => key === 'AUTH_SECRET' ? 'isolated-identity-security-secret-2026' : fallback });
   auth.loadUser = async () => ({ ...actor, roleCode: 'JEFA', sessionVersion: 5 });
   await assert.rejects(auth.changePassword(actor, 'OldPassword123!', 'NewPassword123!', '', ''), e => e.getStatus() === 401);
-  assert.deepEqual(calls[1][1], [actor.id, 'OldPassword123!', 'NewPassword123!', 3, 'CAJERO']);
-  assert.match(calls[1][0], /version_sesion = \$4/);
+  const update=calls.find(([sql])=>sql.startsWith('update temo.usuarios'));
+  assert.deepEqual(calls[1][1],[actor.id,3,'CAJERO',true]);
+  assert.deepEqual(update[1], [actor.id, 'OldPassword123!', 'NewPassword123!', 3, 'CAJERO']);
+  assert.match(update[0], /version_sesion = \$4/);
 });
 
 test('password recovery refuses ambiguous identities without sending or changing anything', async () => {
@@ -105,6 +107,7 @@ test('preview identity lifecycle: role/status revoke tokens, audit is atomic and
       values($1,'Identity','Admin',$2,crypt('InitialPassword123!',gen_salt('bf',4)),false) returning id_usuario as id,version_sesion as "sessionVersion"`,
     [role('JEFA').id_rol, `${username}_admin`])).rows[0];
     admin.roleCode = 'JEFA';
+    await client.query("insert into temo.usuario_mfa(id_usuario,secreto_cifrado) values($1,'synthetic-not-otp')", [admin.id]);
     const catalogs = new CatalogsService(db);
     const auth = new AuthService(db, { get: (key, fallback) => key === 'AUTH_SECRET' ? 'isolated-identity-security-secret-2026' : fallback });
     const input = { firstName: 'Identity', lastName: 'Cashier', username, roleId: role('CAJERO').id_rol, password: 'InitialPassword123!', status: 'Activo' };

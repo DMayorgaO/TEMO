@@ -1,0 +1,1659 @@
+{
+  "version": 1,
+  "status": "development-candidate-not-provisioned",
+  "schemas": [
+    "temo",
+    "public",
+    "extensions"
+  ],
+  "relations": [
+    {
+      "schema": "temo",
+      "name": "abonos_pendientes",
+      "kind": "r",
+      "privileges": [
+        "DELETE",
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "reason": [
+        "backend/src/modules/catalogs/audit-changes.ts",
+        "backend/src/modules/dollar-purchases/dollar-purchases.service.ts",
+        "backend/src/modules/shifts/handovers.service.ts",
+        "backend/src/modules/shifts/shifts.service.ts",
+        "backend/src/modules/transactions/transactions.service.ts",
+        "temo.invalidar_edicion_grupos()",
+        "temo.proteger_turno_traspasado()",
+        "HandoversService.lock: SHARE ROW EXCLUSIVE requiere UPDATE"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "anulaciones_transacciones",
+      "kind": "r",
+      "privileges": [],
+      "reason": [
+        "Sin uso operativo en API actual; acceso reservado a mantenimiento"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "aprobaciones",
+      "kind": "r",
+      "privileges": [],
+      "reason": [
+        "Sin uso operativo en API actual; acceso reservado a mantenimiento"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "arqueos",
+      "kind": "r",
+      "privileges": [
+        "DELETE",
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "reason": [
+        "backend/src/modules/dollar-purchases/dollar-purchases.service.ts",
+        "backend/src/modules/shifts/handovers.service.ts",
+        "backend/src/modules/shifts/shifts.service.ts",
+        "backend/src/modules/transactions/transactions.service.ts",
+        "backend/src/modules/transfers/transfers.service.ts",
+        "temo.invalidar_edicion_grupos()",
+        "temo.preparar_arqueo_denominacion()",
+        "temo.proteger_turno_traspasado()",
+        "temo.recalcular_total_arqueo()",
+        "HandoversService.lock: SHARE ROW EXCLUSIVE requiere UPDATE"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "arqueos_denominaciones",
+      "kind": "r",
+      "privileges": [
+        "DELETE",
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "reason": [
+        "backend/src/modules/shifts/handovers.service.ts",
+        "backend/src/modules/shifts/shifts.service.ts",
+        "backend/src/modules/transactions/transactions.service.ts",
+        "backend/src/modules/transfers/transfers.service.ts",
+        "temo.recalcular_total_arqueo()",
+        "HandoversService.lock: SHARE ROW EXCLUSIVE requiere UPDATE"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "bitacora",
+      "kind": "r",
+      "privileges": [
+        "INSERT",
+        "SELECT"
+      ],
+      "reason": [
+        "backend/src/common/export-selection.ts",
+        "backend/src/common/errors/denied-access-audit.ts",
+        "backend/src/modules/auth/auth.service.ts",
+        "backend/src/modules/auth/mfa.service.ts",
+        "backend/src/modules/catalogs/catalogs.controller.ts",
+        "backend/src/modules/catalogs/catalogs.service.ts",
+        "backend/src/modules/database/database-security.ts",
+        "backend/src/modules/directory/directory.service.ts",
+        "backend/src/modules/shifts/handovers.service.ts",
+        "backend/src/modules/shifts/shifts.service.ts",
+        "backend/src/modules/transactions/transactions.service.ts",
+        "backend/src/modules/transfers/transfers.service.ts"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "bitacora_numero_seq",
+      "kind": "S",
+      "privileges": [
+        "USAGE"
+      ],
+      "reason": [
+        "DEFAULT/identity de tablas operativas"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "cajas",
+      "kind": "r",
+      "privileges": [
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "reason": [
+        "backend/src/modules/shifts/handovers.service.ts",
+        "backend/src/modules/shifts/shifts.service.ts",
+        "backend/src/modules/transfers/transfers.service.ts",
+        "HandoversService.lock: SHARE ROW EXCLUSIVE requiere UPDATE"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "cierres_diarios",
+      "kind": "r",
+      "privileges": [],
+      "reason": [
+        "Sin uso operativo en API actual; acceso reservado a mantenimiento"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "cierres_diarios_detalles",
+      "kind": "r",
+      "privileges": [],
+      "reason": [
+        "Sin uso operativo en API actual; acceso reservado a mantenimiento"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "contrapartes",
+      "kind": "r",
+      "privileges": [
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "reason": [
+        "backend/src/modules/shifts/shifts.service.ts",
+        "backend/src/modules/transactions/transaction-table.query.ts",
+        "backend/src/modules/transactions/transactions.controller.ts",
+        "backend/src/modules/transactions/transactions.service.ts"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "correcciones_transacciones",
+      "kind": "r",
+      "privileges": [],
+      "reason": [
+        "Sin uso operativo en API actual; acceso reservado a mantenimiento"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "correcciones_transacciones_cerradas",
+      "kind": "r",
+      "privileges": [
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "reason": [
+        "backend/src/modules/catalogs/audit-changes.ts",
+        "backend/src/modules/catalogs/catalogs.controller.ts",
+        "backend/src/modules/shifts/shifts.service.ts",
+        "backend/src/modules/transactions/transaction-table.query.ts",
+        "backend/src/modules/transactions/transactions.service.ts"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "cuentas_bancarias",
+      "kind": "r",
+      "privileges": [
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "reason": [
+        "backend/src/modules/catalogs/audit-changes.ts",
+        "backend/src/modules/catalogs/catalogs.controller.ts",
+        "backend/src/modules/catalogs/catalogs.service.ts",
+        "backend/src/modules/shifts/handovers.service.ts",
+        "backend/src/modules/shifts/shifts.service.ts",
+        "backend/src/modules/transactions/transaction-table.query.ts",
+        "backend/src/modules/transactions/transactions.controller.ts",
+        "backend/src/modules/transactions/transactions.service.ts",
+        "backend/src/modules/transfers/transfers.service.ts",
+        "temo.preparar_alias_cuenta()",
+        "HandoversService.lock: SHARE ROW EXCLUSIVE requiere UPDATE"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "cuentas_movimientos",
+      "kind": "r",
+      "privileges": [
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "reason": [
+        "backend/src/modules/catalogs/catalogs.controller.ts",
+        "backend/src/modules/catalogs/catalogs.service.ts",
+        "backend/src/modules/shifts/shifts.service.ts",
+        "backend/src/modules/transactions/transaction-table.query.ts",
+        "backend/src/modules/transactions/transactions.controller.ts",
+        "backend/src/modules/transactions/transactions.service.ts"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "cuentas_sucursales",
+      "kind": "r",
+      "privileges": [
+        "DELETE",
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "reason": [
+        "backend/src/modules/catalogs/catalogs.controller.ts",
+        "backend/src/modules/catalogs/catalogs.service.ts",
+        "backend/src/modules/shifts/handovers.service.ts",
+        "backend/src/modules/shifts/shifts.service.ts",
+        "backend/src/modules/transactions/transactions.service.ts",
+        "backend/src/modules/transfers/transfers.service.ts",
+        "HandoversService.lock: SHARE ROW EXCLUSIVE requiere UPDATE"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "denominaciones",
+      "kind": "r",
+      "privileges": [
+        "SELECT"
+      ],
+      "reason": [
+        "backend/src/modules/shifts/shifts.service.ts",
+        "backend/src/modules/transactions/transactions.service.ts",
+        "backend/src/modules/transfers/transfers.service.ts",
+        "temo.preparar_arqueo_denominacion()"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "desafios_mfa",
+      "kind": "r",
+      "privileges": [
+        "DELETE",
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "reason": [
+        "backend/src/modules/auth/mfa.service.ts"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "directorio_cedulas",
+      "kind": "r",
+      "privileges": [
+        "DELETE",
+        "INSERT",
+        "SELECT"
+      ],
+      "reason": [
+        "backend/src/modules/directory/directory.service.ts"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "directorio_destinatarios",
+      "kind": "r",
+      "privileges": [
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "reason": [
+        "backend/src/modules/catalogs/audit-changes.ts",
+        "backend/src/modules/directory/directory.service.ts"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "directorio_destinatarios_codigo_destinatario_seq",
+      "kind": "S",
+      "privileges": [
+        "USAGE"
+      ],
+      "reason": [
+        "DEFAULT/identity de tablas operativas"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "directorio_fuentes_importacion",
+      "kind": "r",
+      "privileges": [
+        "SELECT"
+      ],
+      "reason": [
+        "backend/src/modules/directory/directory.service.ts"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "directorio_identificadores",
+      "kind": "r",
+      "privileges": [
+        "DELETE",
+        "INSERT",
+        "SELECT"
+      ],
+      "reason": [
+        "backend/src/modules/directory/directory.service.ts"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "directorio_referencias",
+      "kind": "r",
+      "privileges": [
+        "DELETE",
+        "INSERT",
+        "SELECT"
+      ],
+      "reason": [
+        "backend/src/modules/directory/directory.service.ts"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "dispositivos",
+      "kind": "r",
+      "privileges": [],
+      "reason": [
+        "Sin uso operativo en API actual; acceso reservado a mantenimiento"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "efectos_movimientos",
+      "kind": "r",
+      "privileges": [
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "reason": [
+        "backend/src/modules/catalogs/catalogs.controller.ts",
+        "backend/src/modules/catalogs/catalogs.service.ts",
+        "backend/src/modules/shifts/shifts.service.ts",
+        "backend/src/modules/transactions/transaction-table.query.ts",
+        "backend/src/modules/transactions/transactions.controller.ts",
+        "backend/src/modules/transactions/transactions.service.ts"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "entidades_bancarias",
+      "kind": "r",
+      "privileges": [
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "reason": [
+        "backend/src/modules/catalogs/audit-changes.ts",
+        "backend/src/modules/catalogs/catalogs.controller.ts",
+        "backend/src/modules/catalogs/catalogs.service.ts",
+        "backend/src/modules/shifts/shifts.service.ts",
+        "backend/src/modules/transactions/transaction-table.query.ts",
+        "backend/src/modules/transactions/transactions.controller.ts",
+        "backend/src/modules/transactions/transactions.service.ts",
+        "backend/src/modules/transfers/transfers.service.ts",
+        "temo.preparar_alias_cuenta()"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "grupos_transacciones",
+      "kind": "r",
+      "privileges": [
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "reason": [
+        "backend/src/modules/catalogs/audit-changes.ts",
+        "backend/src/modules/catalogs/catalogs.controller.ts",
+        "backend/src/modules/dollar-purchases/dollar-purchases.service.ts",
+        "backend/src/modules/shifts/shifts.service.ts",
+        "backend/src/modules/transactions/transaction-table.query.ts",
+        "backend/src/modules/transactions/transactions.controller.ts",
+        "backend/src/modules/transactions/transactions.service.ts",
+        "temo.invalidar_edicion_grupos()",
+        "temo.invalidar_edicion_por_estado_turno()",
+        "temo.validar_turno_grupo_transaccion()"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "grupos_transacciones_codigo_operacion_seq",
+      "kind": "S",
+      "privileges": [
+        "USAGE"
+      ],
+      "reason": [
+        "DEFAULT/identity de tablas operativas"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "historial_pendientes",
+      "kind": "r",
+      "privileges": [
+        "INSERT"
+      ],
+      "reason": [
+        "backend/src/modules/transactions/transactions.service.ts"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "importaciones_excel",
+      "kind": "r",
+      "privileges": [],
+      "reason": [
+        "Sin uso operativo en API actual; acceso reservado a mantenimiento"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "importaciones_excel_errores",
+      "kind": "r",
+      "privileges": [],
+      "reason": [
+        "Sin uso operativo en API actual; acceso reservado a mantenimiento"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "importaciones_excel_filas",
+      "kind": "r",
+      "privileges": [],
+      "reason": [
+        "Sin uso operativo en API actual; acceso reservado a mantenimiento"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "intentos_inicio_sesion",
+      "kind": "r",
+      "privileges": [
+        "DELETE",
+        "INSERT",
+        "SELECT"
+      ],
+      "reason": [
+        "backend/src/modules/auth/auth.service.ts"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "intentos_inicio_sesion_id_intento_seq",
+      "kind": "S",
+      "privileges": [
+        "USAGE"
+      ],
+      "reason": [
+        "DEFAULT/identity de tablas operativas"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "jornadas",
+      "kind": "r",
+      "privileges": [
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "reason": [
+        "backend/src/modules/shifts/shifts.service.ts"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "metodos_pago",
+      "kind": "r",
+      "privileges": [
+        "SELECT"
+      ],
+      "reason": [
+        "backend/src/modules/transactions/transactions.service.ts"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "migraciones_sistema",
+      "kind": "r",
+      "privileges": [],
+      "reason": [
+        "Sin uso operativo en API actual; acceso reservado a mantenimiento"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "monedas",
+      "kind": "r",
+      "privileges": [
+        "SELECT"
+      ],
+      "reason": [
+        "backend/src/modules/catalogs/catalogs-route.guard.ts",
+        "backend/src/modules/catalogs/catalogs.controller.ts",
+        "backend/src/modules/catalogs/catalogs.service.ts",
+        "backend/src/modules/directory/directory.service.ts",
+        "backend/src/modules/dollar-purchases/dollar-purchases.service.ts",
+        "backend/src/modules/shifts/shifts.schema.ts",
+        "backend/src/modules/shifts/shifts.service.ts",
+        "backend/src/modules/transactions/transaction-table.query.ts",
+        "backend/src/modules/transactions/transactions.controller.ts",
+        "backend/src/modules/transactions/transactions.service.ts",
+        "backend/src/modules/transfers/transfers.service.ts",
+        "temo.preparar_alias_cuenta()"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "movimientos",
+      "kind": "r",
+      "privileges": [
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "reason": [
+        "backend/src/modules/catalogs/audit-changes.ts",
+        "backend/src/modules/catalogs/catalogs.controller.ts",
+        "backend/src/modules/catalogs/catalogs.service.ts",
+        "backend/src/modules/shifts/handovers.service.ts",
+        "backend/src/modules/shifts/shifts.service.ts"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "movimientos_cuentas",
+      "kind": "r",
+      "privileges": [
+        "DELETE",
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "reason": [
+        "backend/src/modules/shifts/handovers.service.ts",
+        "backend/src/modules/shifts/shifts.service.ts",
+        "backend/src/modules/transactions/transactions.service.ts",
+        "backend/src/modules/transfers/transfers.service.ts",
+        "HandoversService.lock: SHARE ROW EXCLUSIVE requiere UPDATE"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "movimientos_efectivo",
+      "kind": "r",
+      "privileges": [
+        "DELETE",
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "reason": [
+        "backend/src/modules/dollar-purchases/dollar-purchases.service.ts",
+        "backend/src/modules/shifts/handovers.service.ts",
+        "backend/src/modules/transactions/transactions.service.ts",
+        "backend/src/modules/transfers/transfers.service.ts",
+        "HandoversService.lock: SHARE ROW EXCLUSIVE requiere UPDATE"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "notificaciones_usuarios",
+      "kind": "r",
+      "privileges": [
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "reason": [
+        "backend/src/modules/shifts/handovers.service.ts",
+        "backend/src/modules/shifts/shifts.service.ts",
+        "backend/src/modules/transactions/transactions.service.ts",
+        "backend/src/modules/transfers/transfers.service.ts"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "pagos_pendientes",
+      "kind": "r",
+      "privileges": [
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "reason": [
+        "backend/src/modules/catalogs/audit-changes.ts",
+        "backend/src/modules/catalogs/catalogs.controller.ts",
+        "backend/src/modules/dollar-purchases/dollar-purchases.service.ts",
+        "backend/src/modules/shifts/handovers.service.ts",
+        "backend/src/modules/shifts/shifts.service.ts",
+        "backend/src/modules/transactions/transaction-table.query.ts",
+        "backend/src/modules/transactions/transactions.controller.ts",
+        "backend/src/modules/transactions/transactions.service.ts",
+        "temo.invalidar_edicion_grupos()",
+        "HandoversService.lock: SHARE ROW EXCLUSIVE requiere UPDATE"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "pagos_pendientes_codigo_pendiente_seq",
+      "kind": "S",
+      "privileges": [
+        "USAGE"
+      ],
+      "reason": [
+        "DEFAULT/identity de tablas operativas"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "permisos",
+      "kind": "r",
+      "privileges": [
+        "SELECT"
+      ],
+      "reason": [
+        "backend/src/common/financial-request.ts",
+        "backend/src/modules/auth/auth.service.ts"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "recuperacion_mfa",
+      "kind": "r",
+      "privileges": [
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "reason": [
+        "backend/src/modules/auth/mfa.service.ts"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "recuperaciones_contrasena",
+      "kind": "r",
+      "privileges": [
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "reason": [
+        "backend/src/modules/auth/auth.service.ts"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "reglas_comisiones",
+      "kind": "r",
+      "privileges": [
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "reason": [
+        "backend/src/modules/catalogs/audit-changes.ts",
+        "backend/src/modules/catalogs/catalogs.controller.ts",
+        "backend/src/modules/catalogs/catalogs.service.ts",
+        "backend/src/modules/transactions/transactions.service.ts"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "roles",
+      "kind": "r",
+      "privileges": [
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "reason": [
+        "backend/src/common/export-selection.ts",
+        "backend/src/common/financial-request.ts",
+        "backend/src/common/financial-route.guard.ts",
+        "backend/src/common/operational-route.guard.ts",
+        "backend/src/common/sensitive-read-policy.ts",
+        "backend/src/common/sensitive-response.interceptor.ts",
+        "backend/src/modules/auth/auth.service.ts",
+        "backend/src/modules/auth/mfa.service.ts",
+        "backend/src/modules/catalogs/audit-changes.ts",
+        "backend/src/modules/catalogs/catalogs-route.guard.ts",
+        "backend/src/modules/catalogs/catalogs.controller.ts",
+        "backend/src/modules/catalogs/catalogs.service.ts",
+        "backend/src/modules/directory/directory-route.guard.ts",
+        "backend/src/modules/directory/directory.controller.ts",
+        "backend/src/modules/directory/directory.service.ts",
+        "backend/src/modules/shifts/handovers.service.ts",
+        "backend/src/modules/shifts/shifts-route.guard.ts",
+        "backend/src/modules/transactions/transactions.service.ts",
+        "backend/src/modules/transfers/transfers.service.ts",
+        "HandoversService.lock: SHARE ROW EXCLUSIVE requiere UPDATE"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "roles_permisos",
+      "kind": "r",
+      "privileges": [
+        "SELECT"
+      ],
+      "reason": [
+        "backend/src/modules/auth/auth.service.ts"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "saldos_jornada_cuentas",
+      "kind": "r",
+      "privileges": [],
+      "reason": [
+        "Sin uso operativo en API actual; acceso reservado a mantenimiento"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "saldos_turno_cuentas",
+      "kind": "r",
+      "privileges": [
+        "DELETE",
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "reason": [
+        "backend/src/modules/shifts/handovers.service.ts",
+        "backend/src/modules/shifts/shifts.service.ts",
+        "backend/src/modules/transactions/transactions.service.ts",
+        "HandoversService.lock: SHARE ROW EXCLUSIVE requiere UPDATE"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "solicitudes_cierre_turno",
+      "kind": "r",
+      "privileges": [
+        "DELETE",
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "reason": [
+        "backend/src/common/shift-submission-lock.ts",
+        "backend/src/modules/shifts/handovers.service.ts",
+        "backend/src/modules/shifts/shifts.service.ts"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "solicitudes_financieras",
+      "kind": "r",
+      "privileges": [
+        "INSERT",
+        "SELECT"
+      ],
+      "reason": [
+        "backend/src/common/financial-request.ts"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "sucursales",
+      "kind": "r",
+      "privileges": [
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "reason": [
+        "backend/src/common/sensitive-read-policy.ts",
+        "backend/src/modules/catalogs/audit-changes.ts",
+        "backend/src/modules/catalogs/catalogs-route.guard.ts",
+        "backend/src/modules/catalogs/catalogs.controller.ts",
+        "backend/src/modules/catalogs/catalogs.service.ts",
+        "backend/src/modules/dollar-purchases/dollar-purchases.service.ts",
+        "backend/src/modules/shifts/handovers.service.ts",
+        "backend/src/modules/shifts/shifts.service.ts",
+        "backend/src/modules/transactions/transaction-table.query.ts",
+        "backend/src/modules/transactions/transactions.controller.ts",
+        "backend/src/modules/transactions/transactions.service.ts",
+        "backend/src/modules/transfers/transfers.service.ts",
+        "HandoversService.lock: SHARE ROW EXCLUSIVE requiere UPDATE"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "tipos_cambio",
+      "kind": "r",
+      "privileges": [
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "reason": [
+        "backend/src/modules/shifts/handovers.service.ts",
+        "backend/src/modules/shifts/shifts.service.ts",
+        "backend/src/modules/transactions/transactions.service.ts",
+        "HandoversService.lock: SHARE ROW EXCLUSIVE requiere UPDATE"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "transacciones",
+      "kind": "r",
+      "privileges": [
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "reason": [
+        "backend/src/common/export-limit.interceptor.ts",
+        "backend/src/common/read-query.ts",
+        "backend/src/modules/catalogs/audit-changes.ts",
+        "backend/src/modules/catalogs/catalogs.controller.ts",
+        "backend/src/modules/catalogs/export-audit.schema.ts",
+        "backend/src/modules/dollar-purchases/dollar-purchases.service.ts",
+        "backend/src/modules/shifts/handovers.service.ts",
+        "backend/src/modules/shifts/shifts.service.ts",
+        "backend/src/modules/transactions/transaction-batch.schema.ts",
+        "backend/src/modules/transactions/transaction-table.query.ts",
+        "backend/src/modules/transactions/transactions.controller.ts",
+        "backend/src/modules/transactions/transactions.service.ts",
+        "temo.invalidar_edicion_grupos()",
+        "temo.proteger_turno_traspasado()",
+        "HandoversService.lock: SHARE ROW EXCLUSIVE requiere UPDATE"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "transacciones_comisiones",
+      "kind": "r",
+      "privileges": [
+        "DELETE",
+        "INSERT",
+        "SELECT"
+      ],
+      "reason": [
+        "backend/src/modules/transactions/transactions.service.ts"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "transacciones_montos",
+      "kind": "r",
+      "privileges": [
+        "DELETE",
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "reason": [
+        "backend/src/modules/dollar-purchases/dollar-purchases.service.ts",
+        "backend/src/modules/shifts/handovers.service.ts",
+        "backend/src/modules/shifts/shifts.service.ts",
+        "backend/src/modules/transactions/transaction-table.query.ts",
+        "backend/src/modules/transactions/transactions.controller.ts",
+        "backend/src/modules/transactions/transactions.service.ts",
+        "HandoversService.lock: SHARE ROW EXCLUSIVE requiere UPDATE"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "transferencias",
+      "kind": "r",
+      "privileges": [
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "reason": [
+        "backend/src/modules/catalogs/audit-changes.ts",
+        "backend/src/modules/shifts/handovers.service.ts",
+        "backend/src/modules/shifts/shifts.service.ts",
+        "backend/src/modules/transactions/transactions.service.ts",
+        "backend/src/modules/transfers/transfers.service.ts",
+        "temo.invalidar_edicion_transferencia()",
+        "temo.proteger_turno_traspasado()",
+        "HandoversService.lock: SHARE ROW EXCLUSIVE requiere UPDATE"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "transferencias_codigo_transferencia_seq",
+      "kind": "S",
+      "privileges": [
+        "USAGE"
+      ],
+      "reason": [
+        "DEFAULT/identity de tablas operativas"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "transferencias_denominaciones",
+      "kind": "r",
+      "privileges": [
+        "DELETE",
+        "INSERT",
+        "SELECT"
+      ],
+      "reason": [
+        "backend/src/modules/transfers/transfers.service.ts"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "traspasos_turno",
+      "kind": "r",
+      "privileges": [
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "reason": [
+        "backend/src/common/shift-submission-lock.ts",
+        "backend/src/modules/catalogs/audit-changes.ts",
+        "backend/src/modules/shifts/handovers.service.ts",
+        "backend/src/modules/shifts/shifts.service.ts",
+        "backend/src/modules/transfers/transfers.service.ts",
+        "temo.proteger_turno_traspasado()",
+        "HandoversService.lock: SHARE ROW EXCLUSIVE requiere UPDATE"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "turnos",
+      "kind": "r",
+      "privileges": [
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "reason": [
+        "backend/src/common/shift-submission-lock.ts",
+        "backend/src/modules/catalogs/audit-changes.ts",
+        "backend/src/modules/catalogs/catalogs.controller.ts",
+        "backend/src/modules/dollar-purchases/dollar-purchases.service.ts",
+        "backend/src/modules/shifts/handovers.service.ts",
+        "backend/src/modules/shifts/shifts.service.ts",
+        "backend/src/modules/transactions/transaction-table.query.ts",
+        "backend/src/modules/transactions/transactions.controller.ts",
+        "backend/src/modules/transactions/transactions.service.ts",
+        "backend/src/modules/transfers/transfers.service.ts",
+        "temo.proteger_turno_traspasado()",
+        "HandoversService.lock: SHARE ROW EXCLUSIVE requiere UPDATE"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "turnos_codigo_turno_seq",
+      "kind": "S",
+      "privileges": [
+        "USAGE"
+      ],
+      "reason": [
+        "DEFAULT/identity de tablas operativas"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "usuario_mfa",
+      "kind": "r",
+      "privileges": [
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "reason": [
+        "backend/src/common/administrative-mfa.ts",
+        "backend/src/common/export-selection.ts",
+        "backend/src/common/sensitive-response.interceptor.ts",
+        "backend/src/modules/auth/auth.service.ts",
+        "backend/src/modules/auth/mfa.service.ts"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "usuarios",
+      "kind": "r",
+      "privileges": [
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "reason": [
+        "backend/src/common/export-selection.ts",
+        "backend/src/common/financial-request.ts",
+        "backend/src/common/sensitive-read-policy.ts",
+        "backend/src/common/sensitive-response.interceptor.ts",
+        "backend/src/modules/auth/auth.service.ts",
+        "backend/src/modules/auth/mfa.service.ts",
+        "backend/src/modules/catalogs/audit-changes.ts",
+        "backend/src/modules/catalogs/catalogs-route.guard.ts",
+        "backend/src/modules/catalogs/catalogs.controller.ts",
+        "backend/src/modules/catalogs/catalogs.service.ts",
+        "backend/src/modules/dollar-purchases/dollar-purchases.service.ts",
+        "backend/src/modules/shifts/handovers.service.ts",
+        "backend/src/modules/shifts/shifts.service.ts",
+        "backend/src/modules/transactions/transaction-table.query.ts",
+        "backend/src/modules/transactions/transactions.controller.ts",
+        "backend/src/modules/transactions/transactions.service.ts",
+        "backend/src/modules/transfers/transfers.service.ts",
+        "HandoversService.lock: SHARE ROW EXCLUSIVE requiere UPDATE"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "usuarios_sucursales",
+      "kind": "r",
+      "privileges": [
+        "DELETE",
+        "INSERT",
+        "SELECT",
+        "UPDATE"
+      ],
+      "reason": [
+        "backend/src/modules/catalogs/catalogs.controller.ts",
+        "backend/src/modules/catalogs/catalogs.service.ts",
+        "backend/src/modules/shifts/handovers.service.ts",
+        "backend/src/modules/shifts/shifts.service.ts",
+        "HandoversService.lock: SHARE ROW EXCLUSIVE requiere UPDATE"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "vw_grupos_transacciones_liquidacion",
+      "kind": "v",
+      "privileges": [
+        "SELECT"
+      ],
+      "reason": [
+        "backend/src/modules/transactions/transactions.controller.ts"
+      ]
+    },
+    {
+      "schema": "temo",
+      "name": "vw_saldos_turnos_cuentas",
+      "kind": "v",
+      "privileges": [],
+      "reason": [
+        "Sin uso operativo en API actual; acceso reservado a mantenimiento"
+      ]
+    }
+  ],
+  "functions": [
+    {
+      "schema": "public",
+      "name": "armor",
+      "arguments": "bytea",
+      "definer": false,
+      "execute": false,
+      "reason": "Extensión sin invocación directa requerida por API",
+      "definitionSha256": "db4ffff028873da5cb47e8e2269c27ead2e43599842f9eaf1e2aaef684cb4fdf"
+    },
+    {
+      "schema": "public",
+      "name": "armor",
+      "arguments": "bytea, text[], text[]",
+      "definer": false,
+      "execute": false,
+      "reason": "Extensión sin invocación directa requerida por API",
+      "definitionSha256": "d7149b80bc9353ae8619d6b30fe2fbf55835b2f0b8d40946a8a2ffed8cd06077"
+    },
+    {
+      "schema": "public",
+      "name": "crypt",
+      "arguments": "text, text",
+      "definer": false,
+      "execute": true,
+      "reason": "Autenticación crypt/gen_salt",
+      "definitionSha256": "591f322099cdb2147b414ab6198e871b586a92c3e6d55e922fd57598ef1ebc89"
+    },
+    {
+      "schema": "public",
+      "name": "dearmor",
+      "arguments": "text",
+      "definer": false,
+      "execute": false,
+      "reason": "Extensión sin invocación directa requerida por API",
+      "definitionSha256": "c566a0d63cfdc19f3b793c843dbc5ac7a4efbdcb7a186628f1d8c9a340992c2e"
+    },
+    {
+      "schema": "public",
+      "name": "decrypt",
+      "arguments": "bytea, bytea, text",
+      "definer": false,
+      "execute": false,
+      "reason": "Extensión sin invocación directa requerida por API",
+      "definitionSha256": "ae2dcb5aec1b71b14a079106473e68332a3cedc9aeb144104695ef4f0129433c"
+    },
+    {
+      "schema": "public",
+      "name": "decrypt_iv",
+      "arguments": "bytea, bytea, bytea, text",
+      "definer": false,
+      "execute": false,
+      "reason": "Extensión sin invocación directa requerida por API",
+      "definitionSha256": "479caeef667287ff402586793c50b8a731fdf4a416f4c88514f64f7dcc3edf79"
+    },
+    {
+      "schema": "public",
+      "name": "digest",
+      "arguments": "bytea, text",
+      "definer": false,
+      "execute": false,
+      "reason": "Extensión sin invocación directa requerida por API",
+      "definitionSha256": "80ee243bb975482cebe0c882dde1cfd062a2d4fe4a66b3f96dfebbf0b29cb5ca"
+    },
+    {
+      "schema": "public",
+      "name": "digest",
+      "arguments": "text, text",
+      "definer": false,
+      "execute": false,
+      "reason": "Extensión sin invocación directa requerida por API",
+      "definitionSha256": "124dccf4fa7554899e3c698925fb8818b516daf19a0dd3507dfd94bd52909b88"
+    },
+    {
+      "schema": "public",
+      "name": "encrypt",
+      "arguments": "bytea, bytea, text",
+      "definer": false,
+      "execute": false,
+      "reason": "Extensión sin invocación directa requerida por API",
+      "definitionSha256": "fd10ad8c5f206ff894fd986863657dfab6f0f6c2311e9a8171d1c8f9185a366f"
+    },
+    {
+      "schema": "public",
+      "name": "encrypt_iv",
+      "arguments": "bytea, bytea, bytea, text",
+      "definer": false,
+      "execute": false,
+      "reason": "Extensión sin invocación directa requerida por API",
+      "definitionSha256": "e73397ad3aea7989236b8eb15d3e26e2a535cded042fda51a7ebe03a33680fa3"
+    },
+    {
+      "schema": "public",
+      "name": "fips_mode",
+      "arguments": "",
+      "definer": false,
+      "execute": false,
+      "reason": "Extensión sin invocación directa requerida por API",
+      "definitionSha256": "f06b3ac1a4c4394b2af53c815804ed7da71f034811014a17057f02f2adad373d"
+    },
+    {
+      "schema": "public",
+      "name": "gen_random_bytes",
+      "arguments": "integer",
+      "definer": false,
+      "execute": false,
+      "reason": "Extensión sin invocación directa requerida por API",
+      "definitionSha256": "3e5d4a298efb95a8c94a2e47a06244bb747c33f2400461b01531b7b12bc010b6"
+    },
+    {
+      "schema": "public",
+      "name": "gen_random_uuid",
+      "arguments": "",
+      "definer": false,
+      "execute": false,
+      "reason": "Extensión sin invocación directa requerida por API",
+      "definitionSha256": "25638e75fc207943fb8c90fd9b288fc578f1895e6efa498bbbb9c348bab75ca3"
+    },
+    {
+      "schema": "public",
+      "name": "gen_salt",
+      "arguments": "text",
+      "definer": false,
+      "execute": false,
+      "reason": "Sobrecarga no utilizada por la API",
+      "definitionSha256": "4804fccf376c05f751913792c8aecff27c8955d6db09902c57d9723cf3db2b10"
+    },
+    {
+      "schema": "public",
+      "name": "gen_salt",
+      "arguments": "text, integer",
+      "definer": false,
+      "execute": true,
+      "reason": "Autenticación crypt/gen_salt",
+      "definitionSha256": "18b38955c3d8ac21f639aeefbd6c345134b33e2cbe2e560673c9086015d4f643"
+    },
+    {
+      "schema": "public",
+      "name": "hmac",
+      "arguments": "bytea, bytea, text",
+      "definer": false,
+      "execute": false,
+      "reason": "Extensión sin invocación directa requerida por API",
+      "definitionSha256": "113fd543511a4b0e578190991d390af2653090d976f498ee65b9c0dedd9e2412"
+    },
+    {
+      "schema": "public",
+      "name": "hmac",
+      "arguments": "text, text, text",
+      "definer": false,
+      "execute": false,
+      "reason": "Extensión sin invocación directa requerida por API",
+      "definitionSha256": "6b7a87a21f69a4f927b52b636b3b195833e70a89b995b8248a1eb540bf8aebbb"
+    },
+    {
+      "schema": "public",
+      "name": "pgp_armor_headers",
+      "arguments": "text, OUT key text, OUT value text",
+      "definer": false,
+      "execute": false,
+      "reason": "Extensión sin invocación directa requerida por API",
+      "definitionSha256": "ac60bc5af106d5c213df59d56f92e71292cfc39667ef649be6ceac4d02f4d854"
+    },
+    {
+      "schema": "public",
+      "name": "pgp_key_id",
+      "arguments": "bytea",
+      "definer": false,
+      "execute": false,
+      "reason": "Extensión sin invocación directa requerida por API",
+      "definitionSha256": "d769d3a75aaf5dfdf00f4a1457532c56e65a0e9b04b6e968fb7958d4fc75422e"
+    },
+    {
+      "schema": "public",
+      "name": "pgp_pub_decrypt",
+      "arguments": "bytea, bytea",
+      "definer": false,
+      "execute": false,
+      "reason": "Extensión sin invocación directa requerida por API",
+      "definitionSha256": "894a93085937fdf29e3a3f5570b9b906f678d59a2c469ae311347c1862967980"
+    },
+    {
+      "schema": "public",
+      "name": "pgp_pub_decrypt",
+      "arguments": "bytea, bytea, text",
+      "definer": false,
+      "execute": false,
+      "reason": "Extensión sin invocación directa requerida por API",
+      "definitionSha256": "e3cace7ae2a8cb3472125d613935cffa1e520dbbc33c94261156357b05069b2e"
+    },
+    {
+      "schema": "public",
+      "name": "pgp_pub_decrypt",
+      "arguments": "bytea, bytea, text, text",
+      "definer": false,
+      "execute": false,
+      "reason": "Extensión sin invocación directa requerida por API",
+      "definitionSha256": "682e9df46a0297830e973abd4a799a8d667f4673d03c7c16c9b07d22c2062878"
+    },
+    {
+      "schema": "public",
+      "name": "pgp_pub_decrypt_bytea",
+      "arguments": "bytea, bytea",
+      "definer": false,
+      "execute": false,
+      "reason": "Extensión sin invocación directa requerida por API",
+      "definitionSha256": "332805431b8a49290591eac0b42cff25f5839d0c104e34daa0bb8f11d603b0c1"
+    },
+    {
+      "schema": "public",
+      "name": "pgp_pub_decrypt_bytea",
+      "arguments": "bytea, bytea, text",
+      "definer": false,
+      "execute": false,
+      "reason": "Extensión sin invocación directa requerida por API",
+      "definitionSha256": "46a1d20972c28adb7fe916b0b5d1c1ee0172fa56e7bcc1a78fde14038c248b54"
+    },
+    {
+      "schema": "public",
+      "name": "pgp_pub_decrypt_bytea",
+      "arguments": "bytea, bytea, text, text",
+      "definer": false,
+      "execute": false,
+      "reason": "Extensión sin invocación directa requerida por API",
+      "definitionSha256": "5116c861b7912d89456065021ae8f917b61cd317aecef33ad7a59d7654941f31"
+    },
+    {
+      "schema": "public",
+      "name": "pgp_pub_encrypt",
+      "arguments": "text, bytea",
+      "definer": false,
+      "execute": false,
+      "reason": "Extensión sin invocación directa requerida por API",
+      "definitionSha256": "6fc65f69a342baaf36cd9acb3377961b7d1ecd511ce3e1634c2baaba438ad2c3"
+    },
+    {
+      "schema": "public",
+      "name": "pgp_pub_encrypt",
+      "arguments": "text, bytea, text",
+      "definer": false,
+      "execute": false,
+      "reason": "Extensión sin invocación directa requerida por API",
+      "definitionSha256": "690f2a590a982d99dbe8eef3e17fbbee1b1b173ae24d1ca16290690f9f87a2d4"
+    },
+    {
+      "schema": "public",
+      "name": "pgp_pub_encrypt_bytea",
+      "arguments": "bytea, bytea",
+      "definer": false,
+      "execute": false,
+      "reason": "Extensión sin invocación directa requerida por API",
+      "definitionSha256": "27e5da163964c8fc6c7896f0d3225f126f4fd807c1046937d4a131ef9f777773"
+    },
+    {
+      "schema": "public",
+      "name": "pgp_pub_encrypt_bytea",
+      "arguments": "bytea, bytea, text",
+      "definer": false,
+      "execute": false,
+      "reason": "Extensión sin invocación directa requerida por API",
+      "definitionSha256": "f0fb74a2f873c08eb994e5cbd4f70850b90cddd19094a19a30783a10a18045a1"
+    },
+    {
+      "schema": "public",
+      "name": "pgp_sym_decrypt",
+      "arguments": "bytea, text",
+      "definer": false,
+      "execute": false,
+      "reason": "Extensión sin invocación directa requerida por API",
+      "definitionSha256": "5a0c2ceb815303b3cbae7c555191529bde22bc202a1005ad8080d40a7273a0d5"
+    },
+    {
+      "schema": "public",
+      "name": "pgp_sym_decrypt",
+      "arguments": "bytea, text, text",
+      "definer": false,
+      "execute": false,
+      "reason": "Extensión sin invocación directa requerida por API",
+      "definitionSha256": "04ea7eb20d69fd20422e1fd16a6a7febfa47509dc0fc3ca27123db8574c06f62"
+    },
+    {
+      "schema": "public",
+      "name": "pgp_sym_decrypt_bytea",
+      "arguments": "bytea, text",
+      "definer": false,
+      "execute": false,
+      "reason": "Extensión sin invocación directa requerida por API",
+      "definitionSha256": "bfbc21b4c0535cccf97d1c0821fb1b0e78cba917cfa23f60a28dc4c5528437f8"
+    },
+    {
+      "schema": "public",
+      "name": "pgp_sym_decrypt_bytea",
+      "arguments": "bytea, text, text",
+      "definer": false,
+      "execute": false,
+      "reason": "Extensión sin invocación directa requerida por API",
+      "definitionSha256": "38060617cad7da4af3ec3c1aeb23a39f931be5a04050dd961e6a7a9ca6b8e95e"
+    },
+    {
+      "schema": "public",
+      "name": "pgp_sym_encrypt",
+      "arguments": "text, text",
+      "definer": false,
+      "execute": false,
+      "reason": "Extensión sin invocación directa requerida por API",
+      "definitionSha256": "4363b0ef60e3183efca1bef3a5516f624c4d8a28169580f7a9d78c5155cec303"
+    },
+    {
+      "schema": "public",
+      "name": "pgp_sym_encrypt",
+      "arguments": "text, text, text",
+      "definer": false,
+      "execute": false,
+      "reason": "Extensión sin invocación directa requerida por API",
+      "definitionSha256": "2f016bc9276f05bc98ff9e5e9677ff83570631649a2513a3f031ec362eb43b4d"
+    },
+    {
+      "schema": "public",
+      "name": "pgp_sym_encrypt_bytea",
+      "arguments": "bytea, text",
+      "definer": false,
+      "execute": false,
+      "reason": "Extensión sin invocación directa requerida por API",
+      "definitionSha256": "74a3ff713523d0d61e52a97e51411708826f90d1722e1e7d08d2a9f542b7ec49"
+    },
+    {
+      "schema": "public",
+      "name": "pgp_sym_encrypt_bytea",
+      "arguments": "bytea, text, text",
+      "definer": false,
+      "execute": false,
+      "reason": "Extensión sin invocación directa requerida por API",
+      "definitionSha256": "48aa7cc7acd97708f773bd4f181d95ebba1eeef643011ac3daa8c814a6528ce3"
+    },
+    {
+      "schema": "temo",
+      "name": "actualizar_fecha_modificacion",
+      "arguments": "",
+      "definer": false,
+      "execute": false,
+      "reason": "Trigger preinstalado",
+      "definitionSha256": "3eae19b59e0d741d02fa9642deacba952a795a0eb45abf9b6869663be6f11987"
+    },
+    {
+      "schema": "temo",
+      "name": "incrementar_version_grupo",
+      "arguments": "",
+      "definer": false,
+      "execute": false,
+      "reason": "Trigger preinstalado",
+      "definitionSha256": "9d716e87acb416fce6806fad672a7e159d3146fa393262b4f1741950dfd751e4"
+    },
+    {
+      "schema": "temo",
+      "name": "incrementar_version_transferencia",
+      "arguments": "",
+      "definer": false,
+      "execute": false,
+      "reason": "Trigger preinstalado",
+      "definitionSha256": "87851f53b79645ac62a4c8cb667e021d99a7f2615396dd976f239906bf72e40f"
+    },
+    {
+      "schema": "temo",
+      "name": "invalidar_edicion_grupos",
+      "arguments": "",
+      "definer": false,
+      "execute": false,
+      "reason": "Trigger preinstalado",
+      "definitionSha256": "0f672650fa975ba75957f2d57d157f5aa477896d69834e01ef95ebec7c43af36"
+    },
+    {
+      "schema": "temo",
+      "name": "invalidar_edicion_por_estado_turno",
+      "arguments": "",
+      "definer": false,
+      "execute": false,
+      "reason": "Trigger preinstalado",
+      "definitionSha256": "aafc1ba59d974ed46578cb2bf40dfceb1e60ced4db16f5e118f51fac53dff7fc"
+    },
+    {
+      "schema": "temo",
+      "name": "invalidar_edicion_transferencia",
+      "arguments": "",
+      "definer": false,
+      "execute": false,
+      "reason": "Trigger preinstalado",
+      "definitionSha256": "ffa89ef0dcd035fc7097a4757f3091dd745887521784ebc89a7b1c9b0ca25366"
+    },
+    {
+      "schema": "temo",
+      "name": "preparar_alias_cuenta",
+      "arguments": "",
+      "definer": false,
+      "execute": false,
+      "reason": "Trigger preinstalado",
+      "definitionSha256": "e656c34f945bf47adff9fd2247ce99d868970e73b3140d31dcef2e888c82799b"
+    },
+    {
+      "schema": "temo",
+      "name": "preparar_arqueo_denominacion",
+      "arguments": "",
+      "definer": false,
+      "execute": false,
+      "reason": "Trigger preinstalado",
+      "definitionSha256": "13d110ddbdc24ec076b12e3a853bd7dc2a0aad584179ad66c9b7137127656a03"
+    },
+    {
+      "schema": "temo",
+      "name": "proteger_estado_revision",
+      "arguments": "",
+      "definer": false,
+      "execute": false,
+      "reason": "Trigger preinstalado",
+      "definitionSha256": "ad9a257df10d620f4874c0af0993263763cd08cf052843c3784d7e3b446d3653"
+    },
+    {
+      "schema": "temo",
+      "name": "proteger_recibo_financiero",
+      "arguments": "",
+      "definer": false,
+      "execute": false,
+      "reason": "Trigger preinstalado",
+      "definitionSha256": "74946b4ec1f89a41b9e86254a8bf203faedb2ecbdc41f5e458ea6daeb5e59359"
+    },
+    {
+      "schema": "temo",
+      "name": "proteger_turno_traspasado",
+      "arguments": "",
+      "definer": false,
+      "execute": false,
+      "reason": "Trigger preinstalado",
+      "definitionSha256": "2e8dd902024f6ccedfaabb00032a8ddbc5462d6e05306f3f25ee2eddd36c8048"
+    },
+    {
+      "schema": "temo",
+      "name": "recalcular_total_arqueo",
+      "arguments": "",
+      "definer": false,
+      "execute": false,
+      "reason": "Trigger preinstalado",
+      "definitionSha256": "94b291e616a92e16feaf66dd375529e7d056d4c685e419e4e6e1b74aa967881e"
+    },
+    {
+      "schema": "temo",
+      "name": "touch_balance_reading",
+      "arguments": "",
+      "definer": false,
+      "execute": false,
+      "reason": "Trigger preinstalado",
+      "definitionSha256": "0d251876191becff46eda566f8e6952a81507792c01c0a11eb399b3dbc844ec8"
+    },
+    {
+      "schema": "temo",
+      "name": "validar_turno_grupo_transaccion",
+      "arguments": "",
+      "definer": false,
+      "execute": false,
+      "reason": "Trigger preinstalado",
+      "definitionSha256": "4265d152d1e588b7de7f26a27d1b92da9f5403be2de81a80e48ecac34c046d16"
+    }
+  ],
+  "types": [
+    {
+      "schema": "temo",
+      "name": "accion_bitacora",
+      "usage": true
+    },
+    {
+      "schema": "temo",
+      "name": "alcance_cuenta",
+      "usage": true
+    },
+    {
+      "schema": "temo",
+      "name": "direccion_monto",
+      "usage": true
+    },
+    {
+      "schema": "temo",
+      "name": "estado_aprobacion",
+      "usage": true
+    },
+    {
+      "schema": "temo",
+      "name": "estado_cierre",
+      "usage": true
+    },
+    {
+      "schema": "temo",
+      "name": "estado_grupo_transacciones",
+      "usage": true
+    },
+    {
+      "schema": "temo",
+      "name": "estado_pendiente",
+      "usage": true
+    },
+    {
+      "schema": "temo",
+      "name": "estado_registro",
+      "usage": true
+    },
+    {
+      "schema": "temo",
+      "name": "estado_transaccion",
+      "usage": true
+    },
+    {
+      "schema": "temo",
+      "name": "estado_turno",
+      "usage": true
+    },
+    {
+      "schema": "temo",
+      "name": "estado_usuario",
+      "usage": true
+    },
+    {
+      "schema": "temo",
+      "name": "medio_monto",
+      "usage": true
+    },
+    {
+      "schema": "temo",
+      "name": "tipo_arqueo",
+      "usage": true
+    },
+    {
+      "schema": "temo",
+      "name": "tipo_calculo_comision",
+      "usage": true
+    },
+    {
+      "schema": "temo",
+      "name": "tipo_cuenta_bancaria",
+      "usage": true
+    },
+    {
+      "schema": "temo",
+      "name": "tipo_entidad_bancaria",
+      "usage": true
+    },
+    {
+      "schema": "temo",
+      "name": "tipo_metodo_pago",
+      "usage": true
+    },
+    {
+      "schema": "temo",
+      "name": "tipo_pendiente",
+      "usage": true
+    },
+    {
+      "schema": "temo",
+      "name": "tipo_tasa_aplicada",
+      "usage": true
+    }
+  ]
+}

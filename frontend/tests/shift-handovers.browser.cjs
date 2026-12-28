@@ -92,6 +92,9 @@ const source={database_id:shiftId,id:'TUR-000085',estado:'ABIERTO',id_sucursal:s
     await send();await receiver.reload();await receiver.getByRole('button',{name:'Revisar traspaso',exact:true}).click();
     stale=true;await receiver.getByRole('button',{name:'Aceptar traspaso',exact:true}).click();await receiver.getByRole('alert').filter({hasText:'Los datos cambiaron'}).waitFor();assert.equal(complete,false);
     stale=false;await receiver.getByRole('button',{name:'Aceptar traspaso',exact:true}).click();await receiver.getByRole('dialog').waitFor({state:'hidden'});assert.equal(complete,true);
+    await receiver.getByText(/Traspaso recibido exitosamente/).waitFor({timeout:8000});
+    await receiver.getByRole('button',{name:'Aceptar',exact:true}).click();
+    await receiver.reload();await receiver.getByText(/Traspaso recibido exitosamente/).waitFor({state:'hidden'});
     assert.deepEqual(errors,[]);console.log('Handover browser flow passed: two sessions, reject, cancel, stale summary, accept, desktop/mobile framing');
   }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

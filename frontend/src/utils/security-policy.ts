@@ -33,3 +33,33 @@ export function frontendSecurityPolicy(apiUrl: string, development = false, meta
   if (!meta) directives.push("frame-ancestors 'none'");
   return directives.join('; ');
 }
+
+/** Vite substitutes public values into client code, including during local development. */
+export function assertPublicEnvironment(env:Record<string,string>) {
+  const allowed=new Set(['VITE_API_URL','VITE_APP_ENV','VITE_BATCH_DRAFTS','VITE_DEV_LOCAL_PROXY','VITE_SESSION_IDLE_MINUTES']);
+  if(Object.keys(env).some(key=>!allowed.has(key)))
+    throw new Error('Variable pública no autorizada. Revise la configuración VITE_.');
+  function invalid():never{throw new Error('Configuración pública de TEMO inválida.');}
+  if(env.VITE_APP_ENV&&!['development','preview','pilot','production'].includes(env.VITE_APP_ENV))invalid();
+  for(const flag of [env.VITE_BATCH_DRAFTS,env.VITE_DEV_LOCAL_PROXY])if(flag&&!['0','1'].includes(flag))invalid();
+  if(env.VITE_SESSION_IDLE_MINUTES&&!/^\d{1,4}$/.test(env.VITE_SESSION_IDLE_MINUTES))invalid();
+  const url=env.VITE_API_URL;
+  if(env.VITE_APP_ENV==='production'&&(url!=='https://api.miscelaneaolivera.com/api'||env.VITE_DEV_LOCAL_PROXY==='1'))invalid();
+  if(!url||url==='/api'&&env.VITE_APP_ENV!=='production')return;
+  try{
+    const api=new URL(url);
+    if(!['http:','https:'].includes(api.protocol)||api.username||api.password||api.search||api.hash||
+       !['/api','/api/'].includes(api.pathname)||url!==api.origin+api.pathname||
+       (env.VITE_APP_ENV==='production'&&api.protocol!=='https:'))invalid();
+  }catch{invalid();}
+}
+
+export function allowDevelopmentRequest(
+  remote: string, host: string | undefined, origin: string | undefined,
+  addresses: readonly string[], port: number,
+): boolean {
+  return isPrivateDevelopmentAddress(remote)
+    && ['localhost', '127.0.0.1', ...addresses.filter(isPrivateDevelopmentAddress)]
+      .some(address => host === address + ':' + port)
+    && (origin === undefined || origin === 'http://' + host);
+}

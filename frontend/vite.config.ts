@@ -2,10 +2,12 @@ import react from '@vitejs/plugin-react';
 import { defineConfig, loadEnv } from 'vite';
 import { fileURLToPath } from 'node:url';
 import { networkInterfaces } from 'node:os';
-import { frontendSecurityPolicy, isPrivateDevelopmentAddress } from './src/utils/security-policy.ts';
+import type { IncomingMessage } from "node:http";
+import { allowDevelopmentRequest, assertPublicEnvironment, frontendSecurityPolicy, isPrivateDevelopmentAddress } from './src/utils/security-policy.ts';
 
 export default defineConfig(({ mode, command }) => {
   const env = loadEnv(mode, fileURLToPath(new URL('..', import.meta.url)), 'VITE_');
+  assertPublicEnvironment(env);
   const apiUrl = env.VITE_API_URL || 'http://localhost:4000/api';
   const development = command === 'serve';
   const lan=development&&env.VITE_DEV_LOCAL_PROXY==='1';
@@ -29,14 +31,20 @@ export default defineConfig(({ mode, command }) => {
     }],
     configureServer(server) {
       if(!lan)return;
+      const allowed = (req: IncomingMessage) => allowDevelopmentRequest(
+        req.socket.remoteAddress || '', req.headers.host, req.headers.origin, addresses, server.config.server.port,
+      );
       server.httpServer?.prependListener('upgrade',(req,socket)=>{
-        if(!isPrivateDevelopmentAddress(req.socket.remoteAddress||''))socket.destroy();
+        if(!allowed(req))socket.destroy();
       });
       server.middlewares.use((req,res,next)=>{
-        let host='';try{host=new URL(`http://${req.headers.host}`).hostname;}catch{ /* Reject malformed hosts below. */ }
-        if(!isPrivateDevelopmentAddress(req.socket.remoteAddress||'')||!['localhost',...addresses].includes(host)){
+        if(!allowed(req)){
           res.statusCode=403;res.end('Solo red local de desarrollo.');return;
         }
+        for (const key of Object.keys(req.headers)) {
+          if (key === 'forwarded' || key.startsWith('x-forwarded-') || key === 'x-real-ip') delete req.headers[key];
+        }
+        req.headers['x-forwarded-for'] = req.socket.remoteAddress;
         next();
       });
     },

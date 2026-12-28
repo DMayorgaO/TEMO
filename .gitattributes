@@ -1,0 +1,2 @@
+# Preserve the reviewed PL/pgSQL body and its exact pg_get_functiondef fingerprint.
+database/init/057_batch_drafts.sql -text

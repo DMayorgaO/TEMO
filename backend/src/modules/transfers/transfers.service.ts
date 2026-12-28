@@ -75,7 +75,12 @@ export class TransfersService {
   }
 
   async create(input: TransferInput, user: AuthenticatedUser) {
-    return this.db.transaction(async (client) => financialRequest(client,{
+    return this.db.transaction(async (client) => {
+      // Catalog administration holds the exclusive counterpart. Acquire before
+      // identity/shift locks, then validate against a fresh committed snapshot.
+      // Shared holders do not serialize transfers with one another.
+      await client.query('select pg_advisory_xact_lock_shared(741260810)');
+      return financialRequest(client,{
       actor:user,operation:'CREAR_TRANSFERENCIA',requestId:input.requestId,payload:input,roles:['JEFA','CAJERO','TRANSFERISTA'],
     },async()=>{
       const shift = await this.resolveShift(client, input.shiftId, user);
@@ -96,11 +101,25 @@ export class TransfersService {
       const result=await this.detailWithin(client,id);
       await this.audit(client,id,user,'CREAR',null,await this.auditSnapshot(client,id));
       return result;
-    },async result=>{await this.findAuthorized(result.database_id,user,client);}));
+    },async result=>{await this.findAuthorized(result.database_id,user,client);});
+    });
+  }
+
+  async authorizeTransferDraft(client:PoolClient,user:AuthenticatedUser,shiftId:string,id:string,version:string){
+    const observed=await this.findAuthorized(id,user,client);
+    if(observed.id_turno!==shiftId)throw new ForbiddenException('Turno incorrecto.');
+    const shift=await this.resolveShift(client,shiftId,user,true);
+    await this.checkVersion(client,id,version);
+    const row=await this.findAuthorized(id,user,client);
+    if(row.id_turno!==shiftId||row.estado!=='ACTIVO'||!['ABIERTO','PENDIENTE_APROBACION','EN_REVISION'].includes(shift.estado))
+      throw new ConflictException('La transferencia no está disponible para edición.');
+    this.assertEditable(row,user);
   }
 
   async update(id: string, input: TransferInput, user: AuthenticatedUser) {
-    return this.db.transaction(async (client) => financialRequest(client,{
+    return this.db.transaction(async (client) => {
+      await client.query('select pg_advisory_xact_lock_shared(741260810)');
+      return financialRequest(client,{
       actor:user,operation:'EDITAR_TRANSFERENCIA',requestId:input.requestId,payload:{id,...input},roles:['JEFA','CAJERO','TRANSFERISTA'],
     },async()=>{
       const observed=await this.findAuthorized(id,user,client);
@@ -132,7 +151,8 @@ export class TransfersService {
       const result=await this.detailWithin(client,id);
       await this.audit(client,id,user,'ACTUALIZAR',before,await this.auditSnapshot(client,id));
       return result;
-    },()=>this.authorizeReplay(client,id,user)));
+    },()=>this.authorizeReplay(client,id,user));
+    });
   }
 
   async void(id: string, reason: string, user: AuthenticatedUser, request: {requestId?:string;expectedVersion?:string} = {}) {
@@ -260,6 +280,7 @@ export class TransfersService {
       const account = await client.query(
         `select cb.id_cuenta from temo.cuentas_bancarias cb
          where cb.id_cuenta=$1 and cb.id_moneda=$2 and cb.estado='ACTIVO'
+           and exists(select 1 from temo.sucursales s where s.id_sucursal=$3 and s.estado='ACTIVO')
            and (not exists(select 1 from temo.cuentas_sucursales x where x.id_cuenta=cb.id_cuenta)
              or exists(select 1 from temo.cuentas_sucursales x where x.id_cuenta=cb.id_cuenta and x.id_sucursal=$3))`,
         [input.accountId, currencyId, branchId],

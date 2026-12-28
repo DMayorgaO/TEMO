@@ -42,6 +42,11 @@ test('financial regression in local preview with rollback', { skip: !process.env
       }
     } };
     const shifts = new ShiftsService(db);
+    if (process.env.TEMO_TEST_EXPLICIT_PROFILE === '1') {
+      assert.notEqual(process.env.TEMO_TEST_RESTRICTED_ROLE, '1', 'Choose one SQL profile');
+      const {createExplicitPreviewRole, scopeDatabase} = require('./helpers/explicit-sql-profile.cjs');
+      scopeDatabase(client, db, await createExplicitPreviewRole(client));
+    }
     const transactions = new TransactionsService(db);
     const transfers = new TransfersService(db);
     const catalogs = new CatalogsController(db, {});

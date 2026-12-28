@@ -74,6 +74,9 @@ test('diagnostics expose only aggregate copies and remain administrator-only',()
   const status=controller.auditCapture({user:{roleCode:'JEFA'}});
   assert.equal(status.scope,'current-process');assert.equal(typeof status.hasObservedGaps,'boolean');
   assert.ok(!JSON.stringify(status).includes(actor));
+  assert.deepEqual(Object.keys(status.alerts).sort(),['coalesced','discarded','failedAttempts','pending','recovered']);
+  status.alerts.discarded=99999999;
+  assert.notEqual(auditCaptureStatus().alerts.discarded,99999999);
   status.categories.ACCESO_DENEGADO.failed=99999999;
   assert.notEqual(metrics().failed,99999999);
 });

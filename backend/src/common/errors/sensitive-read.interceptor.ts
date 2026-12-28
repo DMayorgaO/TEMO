@@ -3,16 +3,7 @@ import { tap } from 'rxjs';
 import { DatabaseService } from '../../modules/database/database.service';
 import { DeniedAccessAudit } from './denied-access-audit';
 
-const sensitiveRoutes = new Set([
-  '/api/catalogs/usuarios', '/api/catalogs/roles', '/api/catalogs/cuentas-bancarias',
-  '/api/catalogs/auditoria', '/api/catalogs/auditoria/:id',
-  '/api/transactions', '/api/transactions/table', '/api/transactions/:id/detail', '/api/transactions/:id/group-detail',
-  '/api/transactions/pending', '/api/transactions/pending/:id/payments',
-  '/api/shifts', '/api/shifts/current', '/api/shifts/:id', '/api/shifts/dashboard',
-  '/api/shifts/handovers', '/api/shifts/:id/handover-preview', '/api/shifts/:id/handover-candidates',
-  '/api/transfers', '/api/transfers/:id', '/api/directory', '/api/directory/:id',
-  '/api/dollar-purchases',
-]);
+import { isSensitiveRead } from '../sensitive-read-policy';
 
 export class SensitiveReadInterceptor implements NestInterceptor {
   private readonly audit: DeniedAccessAudit;
@@ -28,7 +19,7 @@ export class SensitiveReadInterceptor implements NestInterceptor {
       route?: { path?: string }; params?: { id?: string };
     }>();
     const route = typeof request.route?.path === 'string' ? `${request.baseUrl ?? ''}${request.route.path}` : '';
-    if ((request.method !== 'GET' && request.method !== 'HEAD') || !request.user?.id || !sensitiveRoutes.has(route)) return next.handle();
+    if (!request.user?.id || !isSensitiveRead(request.method, route)) return next.handle();
     const id = request.user.id;
     const method = request.method;
     return next.handle().pipe(tap({ next: () => {

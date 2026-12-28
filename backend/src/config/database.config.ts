@@ -1,3 +1,5 @@
+import { X509Certificate } from 'node:crypto';
+import { checkServerIdentity } from 'node:tls';
 import { ConfigService } from '@nestjs/config';
 import { readFileSync } from 'node:fs';
 import type { PoolConfig } from 'pg';
@@ -24,7 +26,9 @@ export function buildDatabaseOptions(config: Pick<ConfigService, 'get'>): PoolCo
   const parsed = databaseRuntimeSchema.safeParse(input);
   if (!parsed.success) throw new Error('Configuracion de base de datos invalida; revise URL, TLS y limites.');
   const value = parsed.data;
-  if (config.get<string>('APP_ENV', 'development') !== 'development' && value.DATABASE_SSL !== 'true') {
+  const host = new URL(value.DATABASE_URL).hostname.replace(/^\[|\]$/g, '');
+  const local = ['127.0.0.1','localhost','::1'].includes(host);
+  if ((!local || config.get<string>('APP_ENV', 'development') !== 'development') && value.DATABASE_SSL !== 'true') {
     throw new Error('La conexion remota requiere DATABASE_SSL=true.');
   }
   const caPath = config.get<string>('DATABASE_SSL_CA_PATH', '').trim();
@@ -37,7 +41,14 @@ export function buildDatabaseOptions(config: Pick<ConfigService, 'get'>): PoolCo
         if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(caBase64)) throw new Error();
         ca = Buffer.from(caBase64, 'base64').toString('utf8');
       } else if (caPath) ca = readFileSync(caPath, 'utf8');
-      if (ca !== undefined && !ca.includes('-----BEGIN CERTIFICATE-----')) throw new Error();
+      if (ca !== undefined) {
+        const blocks = ca.match(/-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g);
+        if (!blocks?.length || blocks.join('').replace(/\s/g,'') !== ca.replace(/\s/g,'')) throw new Error();
+        for (const block of blocks) {
+          const cert = new X509Certificate(block);
+          if (!cert.ca || cert.toString().replace(/\s/g,'') !== block.replace(/\s/g,'')) throw new Error();
+        }
+      }
     } catch { throw new Error('No fue posible cargar el certificado de base de datos.'); }
   }
   return {
@@ -49,6 +60,9 @@ export function buildDatabaseOptions(config: Pick<ConfigService, 'get'>): PoolCo
     statement_timeout: value.DATABASE_STATEMENT_TIMEOUT_MS,
     lock_timeout: value.DATABASE_LOCK_TIMEOUT_MS,
     idle_in_transaction_session_timeout: value.DATABASE_IDLE_TRANSACTION_TIMEOUT_MS,
-    ssl: value.DATABASE_SSL === 'true' ? { ca, rejectUnauthorized: true } : false,
+    ssl: value.DATABASE_SSL === 'true' ? {
+      ca, rejectUnauthorized: true, minVersion: 'TLSv1.2',
+      checkServerIdentity: (_name, certificate) => checkServerIdentity(host, certificate),
+    } : false,
   };
 }

@@ -3,6 +3,8 @@
 Estado: procedimiento propuesto; responsables y objetivos pendientes de
 aprobacion. No equivale a simulacro realizado ni a garantia de recuperacion.
 
+Para pérdidas de acceso, bajas y cambios de claves, consultar el [procedimiento de proveedores de SEG-08B](SEGURIDAD_PROVEEDORES_2026-12-12.md). La verificación de las cuentas reales permanece pendiente.
+
 ## Ante sospecha de acceso o extraccion no autorizada
 
 1. Administradora designa responsable tecnico y registra hora Nicaragua/UTC,
@@ -53,3 +55,5 @@ aprobacion. No equivale a simulacro realizado ni a garantia de recuperacion.
 - Ensayo de restauracion completo y simulacro de cuenta comprometida.
 - Verificar MFA de proveedores, alertas de accesos/consumo y procedimiento de
   baja de empleados. La lista de privilegios del CLI es solo una primera puerta.
+
+SEG-04A terminado en desarrollo. [Simulacro cifrado](SEGURIDAD_RECUPERACION_2026-12-11.md) con 7/7 aprobadas, build y lint correctos. SEG-04B pendiente de objetivos, responsables, copia independiente y recuperación integral.

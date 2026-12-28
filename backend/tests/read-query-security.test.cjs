@@ -90,7 +90,11 @@ test('HTTP query pollution, repeated parameters and forged scope fail before SQL
       assert.deepEqual(calls.at(-1).args,[200,0,token==='admin'?'JEFA':'CAJERO',id,null]);
     }
     assert.equal((await get('shifts/dashboard?from=2026-10-01&to=2026-10-31&day=2026-10-29')).status,200);
-    assert.deepEqual(calls.at(-1).dashboard,['2026-10-01','2026-10-31','2026-10-29']);
+    const dashboard=calls.at(-1).dashboard;
+    assert.equal(dashboard.length,4);
+    assert.deepEqual(dashboard.slice(0,3),['2026-10-01','2026-10-31','2026-10-29']);
+    assert.ok(dashboard[3] instanceof AbortSignal);
+    assert.equal(dashboard[3].aborted,false);
     const before=calls.length;
     const invalidExport=await fetch(base+'/api/shifts/dashboard/export',{method:'POST',headers:{Authorization:'Bearer admin','Content-Type':'application/json'},body:JSON.stringify({day:['2026-10-29']})});
     assert.equal(invalidExport.status,400);assert.equal(calls.length,before);

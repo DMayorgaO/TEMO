@@ -1,6 +1,257 @@
 # Seguridad TEMO: contexto y checklist
 
-Actualizado: 2026-11-23. Referencia local privada: INFORME_SEGURIDAD_TEMO_2026-10-06.md (no publicado).
+Actualizado: 2026-12-27. Referencia local privada: INFORME_SEGURIDAD_TEMO_2026-10-06.md (no publicado).
+
+## Estado consolidado al 12 de diciembre de 2026
+
+Este corte separa lo que está publicado de lo verificado en desarrollo. Las casillas históricas posteriores describen el alcance de su fecha. Una casilla local marcada no implica publicación.
+
+### Producción comprobada
+
+- [x] Consulta pública de solo lectura del 12 de diciembre. La API informó revisión `608d10d163533b5f7849ff534e2a50a63d52b3a2`, estado y base de datos correctos. La web respondió 200. Los SHA-256 del JS y CSS principales coinciden con el [despliegue del 23 de noviembre](DESPLIEGUE_2026-11-23.md). El commit posterior `10c0dee` es documental.
+- [x] El [paquete publicado](CANDIDATO_PRODUCCION_2026-11-23.md) incluye controles de sesión, permisos y MFA, recuperación vinculada a la cuenta, validaciones dentro de operaciones sensibles, auditoría financiera obligatoria, controles de consultas y exportaciones, y recibos de Directorio contra duplicados.
+- [x] Funciones publicadas según los registros de noviembre. [Liquidación entre monedas y corrección del cálculo de Arqueo](DESPLIEGUE_2026-11-05.md), botón D desde el primer depósito en NIO pagado con USD, Directorio reordenable, copiado, alertas de saldo y diferencias de turnos históricos.
+- [x] Último esquema documentado al publicar, 56 migraciones verificadas. La consulta pública de hoy no inspeccionó el esquema, las variables de Render ni los flujos autenticados.
+
+### Desarrollo y laboratorio sin publicación
+
+| Bloques | Trabajo comprobado | Límite |
+| --- | --- | --- |
+| SEG-00 a 02 | Seguimiento, inventario de 82 rutas y 38 HEAD, matriz de permisos y concurrencia | La ampliación permanece local |
+| SEG-03 a 05 | Ensayo de rol SQL restringido, recuperación cifrada y alertas locales | Faltan validaciones externas y responsables |
+| SEG-06 y 07 | Conciliación tras interrupciones, diagnóstico por turno y borradores cifrados de transacciones, transferencias, ediciones y liquidaciones | Migraciones 057 a 060 locales. Falta validar recuperación con sesión real |
+| SEG-08 y 09 | TLS, orígenes, proveedores, correo, piloto diseñado, paginación de Pendientes, cancelación y límites de consultas | Las mediciones locales no acreditan capacidad real |
+| SEG-10 | Sesiones individuales, revocación, avisos de acceso, reautenticación y cookies con protección CSRF | Laboratorio y maqueta. El mecanismo habitual se conserva |
+| SEG-11 | [Control de entrega local](ENTREGA_REPRODUCIBLE_2026-12-12.md), 70 pruebas backend y nueve frontend. Cero avisos de ejecución y dos bajos en el conjunto completo durante el ensayo | Sin candidato aprobado. El control no intercepta publicaciones manuales |
+
+- [x] [Sesión, Panel General y cierre](PANEL_SESION_CIERRE_2026-11-29.md) en desarrollo. Sesión predeterminada de 13 horas, avisos a 15 y 5 minutos, borrador temporal, fecha general, diferencias por cajero y sucursal, pendientes con pagados opcionales y advertencia de diferencia sin registrar. El código publicado usa 8 horas por defecto. El valor efectivo de Render requiere confirmación.
+
+- [x] [Cobros administrativos fuera de caja](COBROS_ADMINISTRATIVOS_2026-12-12.md) verificados en desarrollo. Sin publicación.
+
+### Pendientes de cierre
+
+- [x] SEG-12A. [Simulacros locales y matriz de revisión](SIMULACROS_SEG12_2026-12-13.md). 71 pruebas aprobadas, compilación y lint correctos. Sin publicación.
+- [x] SEG-12B. [Recuperación administrativa y evidencias](RECUPERACION_SEG12B_2026-12-13.md) terminadas en desarrollo. 238 pruebas backend y dos recorridos en Edge aprobados. Sin publicación. Cierre de sesiones anteriores al recuperar con código de reserva y conservación de borradores vigentes sin ampliar permisos ni plazos.
+- [x] SEG-12C. [Guion, acta y alcance de revisión](SIMULACRO_SEG12C_2026-12-26.md) preparados en desarrollo. Copia local de 623 archivos verificada. Sin envío ni publicación.
+- [ ] SEG-12 externo. Confirmar responsables, probar comunicación y bloqueo alternativo y acordar alcance y autorización de la revisión independiente.
+- [x] SEG-13A. [Propuesta y ensayo local](CANDIDATO_SEG13A_2026-12-13.md) terminados. 057 a 060 pendientes en producción. Dos compilaciones limpias idénticas. Sin publicación.
+- [x] SEG-13B. [Compatibilidad y controles locales](CANDIDATO_SEG13B_2026-12-13.md) terminados. Retorno directo desaconsejado tras cobros administrativos. Sin publicación.
+- [x] SEG-11 y SEG-13C. [Validación integral del candidato](VALIDACION_INTEGRAL_2026-12-26.md) terminada en desarrollo el 26 de diciembre. Coincidieron los 255 archivos compilados. Pasaron 20 recorridos de navegador y ambas auditorías de dependencias quedaron sin alertas. Sin publicación.
+- [x] SEG-13C. [Candidato aislado](CANDIDATO_SEG13C_2026-12-13.md) aprobado en el control local de entrega. 255 artefactos coincidentes y siete recorridos aprobados. Sin publicación.
+- [x] SEG-13D. [Diagnóstico de permisos y TLS](VERIFICACION_SEG13D_2026-12-13.md) preparado en desarrollo. 24 pruebas aprobadas. La cuenta de mantenimiento no cumple el perfil restringido. Pendiente verificar el rol efectivo desde el servicio.
+- [x] Evidencia parcial de SEG-13D. El titular confirma SSL de cliente en Render, sin AUTH_TOKEN_HOURS ni BATCH_DRAFT_KEY. Supabase muestra solo postgres como rol del proyecto y SSL obligatorio desactivado. El titular confirmó MFA personal en Render y Supabase y el prefijo postgres. en el usuario de conexión de la API. Priorizar la separación del rol administrativo y el de ejecución (SEG-03D).
+- [x] SEG-03D. [Preparación de temo_api](TEMO_API_SEG03D_2026-12-17.md) ensayada en desarrollo. 2.856 pruebas aprobadas. Sin cuenta permanente ni publicación.
+- [ ] SEG-13D y SEG-03D. Comparar inventario y validar permisos efectivos en el proveedor, TLS desde Render, SSL obligatorio y evidencias restantes de proveedores.
+- [x] SEG-04C. Evidencia del titular del 26 de diciembre de 2026. Siete copias físicas diarias visibles del 20 al 26. Última visible a las 08:24:34 de Managua. PITR disponible e inactivo. Los objetos de Storage quedan fuera. Según la [documentación de Supabase](https://supabase.com/docs/guides/platform/backups), incluso PITR contempla hasta dos minutos de pérdida. Falta acreditar continuidad de los confirmados y reapertura en 900 segundos.
+- [ ] SEG-04C. El 26 de diciembre se verificaron por captura 134,5 MB de base, 0,39 GB de disco usado de 2 GB y Storage sin buckets visibles. La tarea semanal local del 20 devolvió 0x800710E0 sin copia nueva. Última copia visible del 13 con SHA-256 coincidente, sin ensayo de restauración en esta revisión. Historial operativo de Windows deshabilitado. Causa sin confirmar. Verificar nueva copia, alerta de omisión y restauración aislada.
+- [x] SEG-04D. [Propuesta B de ocho copias](RESPALDOS_SEG04D_2026-12-26.md) ensayada en desarrollo. 31 pruebas aprobadas. Almacenamiento simulado, sin programación real ni publicación.
+- [x] SEG-04E. [Cuenta de lectura y servicio S3 local](RESPALDOS_SEG04E_2026-12-26.md) verificados en laboratorio. Último respaldo a las 20:00 de Managua. 36 pruebas aprobadas. Sin cambios en proveedores.
+- [x] SEG-04F. [Supervisión de respaldos](RESPALDOS_SEG04F_2026-12-26.md) verificada en laboratorio. 49 pruebas aprobadas. Alertas locales sin envío externo ni programación.
+- [x] SEG-04G. [Avisos, acuses y escalamiento](RESPALDOS_SEG04G_2026-12-26.md) verificados con buzón local. 83 pruebas aprobadas. Sin envío real ni publicación.
+- [x] SEG-04H. [Reinicio del monitor y avisos operativos](RESPALDOS_SEG04H_2026-12-26.md) verificados en desarrollo. Se recuperan fechas omitidas, se conservan acuses y se limitan envíos. Corregidos los avisos de traspaso y la aceptación de resúmenes. Sin publicación.
+- [x] SEG-04J. [Confirmaciones y conciliación](RECUPERACION_SEG04J_2026-12-27.md) con nuevas conexiones al origen bloqueadas. 63 pruebas aprobadas. Una ausencia detectada sin reenvío. Clave y huellas en memoria durante el ensayo.
+- [x] SEG-04K. [Reinicio y custodia simulada](RECUPERACION_SEG04K_2026-12-27.md). 72 pruebas aprobadas. Se rechazaron copias incompletas y antiguas con el registro de control intacto. Falta custodia externa.
+- [x] SEG-04L. [Efectos de creación de transferencias](RECUPERACION_SEG04L_2026-12-27.md). 73 pruebas aprobadas. 12 escenarios y 120 variantes rechazadas en laboratorio. Reconstrucción pendiente.
+- [x] SEG-04M. [Edición, anulación y decisión de entrega](RECUPERACION_SEG04M_2026-12-27.md). 77 pruebas aprobadas. Reversos y versiones comprobados en laboratorio. Publicación y recuperación integral pendientes.
+- [x] SEG-13E. [Candidato compatible verificado](CANDIDATO_SEG13E_2026-12-27.md). Copia aislada de 654 archivos, 255 artefactos coincidentes, 22 recorridos de navegador aprobados. Persistencia y respaldos externos sin activar.
+- [ ] SEG-13F. Preparar cotejo y retorno local. Mantener abiertos SEG-04 y los controles externos.
+- [x] SEG-04I. [Ensayo por volumen y conciliación](RECUPERACION_SEG04I_2026-12-27.md) terminado en desarrollo. 100 000 transferencias recuperadas al corte. Una confirmada posterior ausente. Fase local de 11,899 s. Pérdida cero incumplida en el escenario y reapertura en quince minutos sin demostrar.
+- [ ] SEG-04. Verificar cobertura de confirmaciones posteriores, persistencia independiente, entrega y acuse reales, custodia y ensayo integral con destino autorizado.
+- [ ] SEG-03D, 04B y 05B. Comprobar el rol efectivo de API y la separación de migraciones, demostrar pérdida cero de confirmados y reapertura en un máximo de 15 minutos, probar copia independiente y definir retención, centralización y recepción externa de alertas.
+- [ ] SEG-06 a 09. Verificar escenarios especiales de cierre y recuperación con sesión real. Completar evidencia de TLS desde Render, proveedores, proxy, DNS, correo y equipos. Medir capacidad, latencia de Transacciones, pool y límites entre instancias en un entorno representativo.
+- [ ] SEG-10 y 11. Resolver aislamiento de cuentas por pestaña, confirmar avisos y retención, decidir integración de sesiones individuales y exigir controles de entrega en el proveedor. Auditoría del candidato del 26 de diciembre sin alertas. Repetir ante cambios.
+- [ ] SEG-13. Seleccionar cambios compatibles, revisar migraciones y retorno, preparar respaldo restaurable, repetir regresión y obtener autorización nueva antes de publicar. Comprobar versión y flujos acordados tras la entrega.
+- [ ] Al finalizar SEG-14, recordar al titular la nueva auditoría profunda de seguridad y evaluar mejoras adicionales. El aviso no autoriza pruebas ni publicaciones.
+- [x] SEG-14A. [Revisión de los 13 bloques y mantenimiento propuesto](REVISION_SEG14A_2026-12-26.md). El titular fijó para SEG-04 pérdida cero de movimientos confirmados y reapertura en 15 minutos como máximo. Cumplimiento sin demostrar.
+- [ ] SEG-14. Conciliar hallazgos y excepciones y asignar responsables y periodicidad de mantenimiento.
+
+## Seguimiento operativo vigente
+
+La [RUTA_SEGURIDAD_TEMO.md](RUTA_SEGURIDAD_TEMO.md) es el punto de entrada para «avanzar con el siguiente». Consultarla al iniciar y actualizarla al terminar cada bloque, junto con este checklist y su evidencia. Define prioridades, criterios de cierre, dependencias y estados: Pendiente, En curso, Avanzado, Terminado en desarrollo, Por validar externamente, Bloqueado, Cerrado y No aplica. Publicación se registra por separado.
+
+- [x] SEG-00: ruta y seguimiento creados el 2026-12-01; solo documentación.
+- [x] SEG-01 terminado en desarrollo: 9 controladores, 82 rutas declaradas y 38 HEAD implícitos; inventario revisado, 1.200 decisiones de guards y verificación obligatoria al compilar. Siete pruebas nuevas y 21 dirigidas aprobadas. Build/lint correctos. Regresión general 692/693; fallo de arranque aislado, archivo repetido 9/9 sin cambios. [Inventario](INVENTARIO_RUTAS_SEGURIDAD.md) y [evidencia/límites](SEGURIDAD_INVENTARIO_RUTAS_2026-12-01.md).
+- [x] SEG-02A1 terminado en desarrollo: 43 casos nuevos de permisos de edición/anulación de transferencias NIO; 55 comprobaciones de matriz aprobadas y repetidas con rol SQL restringido, más 28 regresiones relacionadas aprobadas. Build/lint correctos; sin cambios de lógica ni publicación. [Evidencia](SEGURIDAD_MATRIZ_TRANSFERENCIAS_2026-12-02.md).
+- [x] SEG-02A2 terminado en desarrollo: 256 casos nuevos; matriz final 311 aprobadas en preview normal/restringido y 17 regresiones relacionadas aprobadas. USD, creación/contexto y cuentas por moneda/sucursal/estado, con globales permitidas. Build/lint correctos. [Evidencia y límites](SEGURIDAD_TRANSFERENCIAS_USD_CONTEXTO_2026-12-02.md). Sin cambios productivos.
+- [x] SEG-02B terminado en desarrollo: 248 casos nuevos; 559 comprobaciones acumuladas en preview normal/restringido y 20 regresiones aprobadas. Edición/anulación individual y grupal, correcciones históricas, miembros manipulados y creación con userId ajeno. Build/lint correctos; no se modificó lógica de aplicación ni producción. [Evidencia y límites](SEGURIDAD_TRANSACCIONES_GRUPOS_2026-12-02.md).
+- [x] SEG-02C terminado en desarrollo: 271 casos nuevos, matriz 830 aprobada en normal/restringido y 23 regresiones (853 distintas). Pagos individuales/efectivo/digital/mixto, reaperturas, lotes incompatibles y compensaciones entre monedas con tasas normal/preferencial. Build/lint correctos, sin cambios de lógica ni producción. [Evidencia y límites](SEGURIDAD_PENDIENTES_LIQUIDACIONES_2026-12-02.md).
+- [x] SEG-02D terminado en desarrollo: 196 casos nuevos, matriz 1.026 normal/restringida y 61 regresiones aprobadas. Traspasos, solicitudes/liberación de cierre, receptor revalidado y cierre administrativo; conservación de fondos y aceptación única. Build/lint correctos, sin cambios de lógica ni producción. [Evidencia y límites](SEGURIDAD_TURNOS_TRASPASOS_2026-12-02.md).
+- [x] SEG-02E terminado en desarrollo: 247 casos nuevos, matriz 1.273 normal/restringida y 78 regresiones aprobadas (1.351 distintas). Directorio: alcance compartido, orden, versiones y recibos; catálogos: permisos, identidad y MFA. Build/lint correctos; sin cambios de lógica ni producción. [Evidencia y límites](SEGURIDAD_CATALOGOS_DIRECTORIO_2026-12-03.md).
+- [x] SEG-02F1 terminado en desarrollo: 44 subcasos HTTP GET/HEAD y 80 de autorización/auditoría de exportación; 156 comprobaciones normal/repetición restringida y 64 regresiones aprobadas. Build/lint correctos, lógica y producción conservadas. [Evidencia y límites](SEGURIDAD_ENTREGA_EXPORTACIONES_2026-12-05.md).
+- [x] SEG-02F2 terminado en desarrollo: ocho manejadores de autenticación reales y GET/HEAD, 137 comprobaciones normal/restringidas y 77 regresiones aprobadas; build/lint correctos. Sin cambio de lógica ni publicación. [Evidencia y límites](SEGURIDAD_AUTENTICACION_HTTP_2026-12-05.md).
+- [x] SEG-02F3 terminado en desarrollo: 35 lecturas GET/HEAD y seis manejadores de exportación reales; 663 comprobaciones normal/restringidas y 59 regresiones aprobadas. Revocación tardía, selecciones, filtros/totales y auditoría; build/lint correctos. [Evidencia y límites](SEGURIDAD_LECTURAS_EXPORTACIONES_HTTP_2026-12-06.md). Sin publicación.
+- [x] SEG-02F4A terminado en desarrollo: ocho rutas contrastadas, ABONADO/VENCIDO en ambas monedas y turnos no operativos; 258 comprobaciones normal/restringidas y 125 regresiones (383 distintas). Build/lint correctos. [Evidencia y pendientes concretos](SEGURIDAD_RUTAS_VARIANTES_2026-12-07.md). Sin publicación.
+- [x] F4B prioridad 1 terminada en desarrollo: carrera de asignación/estado corregida en creación/edición de transferencias, 35 comprobaciones normal/restringidas y selección amplia 1.362 aprobadas; build/lint correctos. [Evidencia y límites](SEGURIDAD_ASIGNACIONES_TRANSFERENCIAS_2026-12-09.md). Sin publicación.
+- [x] F4B prioridad 2 terminada en desarrollo: conversiones/reversión SQL con vuelto, tasas normal/D y conservación de abonos; 9 comprobaciones normal/restringidas y 1.304 regresiones aprobadas, build/lint correctos. [Evidencia y límites](SEGURIDAD_CONVERSIONES_VUELTO_SQL_2026-12-09.md). Sin cambios de lógica ni publicación.
+- [x] SEG-02/F4/F4B terminados en desarrollo para el alcance documentado. F4B-3 corrige apertura preparada y concilia variantes: 538 comprobaciones normal/restringidas, 1.416 regresiones y siete de inventario aprobadas; build/lint correctos. [Evidencia y límites](SEGURIDAD_CONCILIACION_RUTAS_2026-12-10.md). 82 rutas + 38 HEAD; sin publicación.
+- [x] SEG-03A: diagnóstico efectivo de privilegios SQL corregido (columnas, propietarios activables y roles predefinidos); 27 comprobaciones y limpieza 14/14, build/lint aprobados. [Evidencia y límites](SEGURIDAD_PRIVILEGIOS_SQL_2026-12-11.md). Solo preview, sin grants persistentes ni publicación.
+- [x] SEG-03B terminado en desarrollo: perfil explícito por objeto, permisos prohibidos y cambios de inventario/funciones comprobados; 2.638 comprobaciones distintas aprobadas, limpieza 23/23, build/lint correctos. [Evidencia y matriz](SEGURIDAD_PERFIL_SQL_2026-12-11.md). Sin activación de credenciales ni grants persistentes/publicación.
+- [x] SEG-06A terminado en desarrollo. [Interrupciones y recibos](SEGURIDAD_INTERRUPCIONES_2026-12-11.md). 22 cortes, 51/51 comprobaciones, build y lint aprobados. Sin publicación.
+- [x] SEG-06B terminado en desarrollo. [Reenvío de formularios](SEGURIDAD_REENVIO_FORMULARIOS_2026-12-11.md). Transferencias conserva el cuerpo y separa confirmación de refresco. Cinco suites de navegador, build y lint aprobados. Sin publicación.
+- [x] SEG-07A terminado en desarrollo. [Protección de borradores](SEGURIDAD_BORRADORES_2026-12-11.md). Confirmación incompleta y borrado tardío corregidos. Cifrado y conciliación internos ensayados. 19 SQL, 4 frontend y tres recorridos aprobados. Sin persistencia activa ni publicación.
+- [x] SEG-07B terminado en desarrollo para [almacenamiento cifrado](SEGURIDAD_ALMACENAMIENTO_BORRADORES_2026-12-11.md). 7 pruebas en instancia desechable y 19 regresiones aprobadas, build y lint correctos. SQL candidato sin activar en preview habitual ni producción.
+- [x] SEG-07C terminado en desarrollo. [Recuperación desde pantalla](SEGURIDAD_RECUPERACION_PANTALLA_2026-12-11.md). Migración 057 solo en preview local. 76 pruebas de backend y SQL, 4 de frontend y 4 recorridos aprobados. Sin publicación.
+- [x] SEG-07D.1 terminado en desarrollo. [Borradores de transferencias nuevas](SEGURIDAD_BORRADORES_TRANSFERENCIAS_2026-12-11.md). 53 pruebas de backend y SQL, dos recorridos de navegador a ambas resoluciones, compilación y lint aprobados. 058 solo en desarrollo.
+- [x] SEG-07D.2 terminado en desarrollo. [Borradores de ediciones](SEGURIDAD_BORRADORES_EDICION_2026-12-11.md). 54 pruebas de backend y SQL, tres recorridos de navegador, compilación y lint aprobados. Migración 059 solo local.
+- [x] SEG-07D.3 terminado en desarrollo. [Liquidaciones independientes](SEGURIDAD_BORRADORES_LIQUIDACIONES_2026-12-12.md). 57 pruebas de backend, SQL y lanzador, cinco recorridos con recuperación y cinco de compatibilidad. Migración 060 solo local. Sin publicación.
+- [x] SEG-08A terminado en desarrollo. [Pruebas de TLS y CA](SEGURIDAD_TLS_POSTGRES_2026-12-12.md). 23 pruebas aprobadas. Falta la comprobación desde Render y la evidencia del salto interno del pooler. Sin publicación.
+- [x] SEG-08B terminado en desarrollo. [Accesos, recuperación y rotación](SEGURIDAD_PROVEEDORES_2026-12-12.md). 23 pruebas de backend y 6 de frontend aprobadas. Las 42 comprobaciones de cuentas siguen pendientes de evidencia externa. Sin publicación.
+- [x] SEG-08C terminado en desarrollo. [Dominios, orígenes y proxy](SEGURIDAD_ORIGENES_2026-12-12.md). 20 pruebas aprobadas, compilación y lint correctos. Falta evidencia externa de dominios y proxy. Sin publicación.
+- [ ] SEG-08C externo. Verificar configuración efectiva y transición de dominio.
+- [x] SEG-08D. [Piloto y respuesta ante pérdida de equipo](SEGURIDAD_DISPOSITIVOS_2026-12-12.md). Diseño terminado, 11 pruebas locales de sesiones aprobadas. Ensayos D1 a D8 pendientes. Sin publicación.
+- [ ] SEG-08D externo. Ejecutar y documentar los ocho casos del piloto autorizado.
+- [x] SEG-08E. [Recuperación por correo](SEGURIDAD_CORREO_2026-12-12.md). 36 pruebas locales aprobadas. Se mantiene el alcance administrativo. Pendientes entrega real, reenvío y DNS. Sin publicación.
+- [ ] SEG-08E externo. Verificar remitente, autenticación del dominio, entrega y soporte.
+- [x] SEG-09A. [Medición de capacidad](CAPACIDAD_LOCAL_2026-12-12.md). 80 lecturas sin errores, 12 visitas a Pendientes, dos recorridos de Transacciones y ocho pruebas de límites aprobadas. Sin publicación.
+- [x] SEG-09B terminado en desarrollo. [Pendientes paginados](PENDIENTES_PAGINADOS_2026-12-12.md). 80 lecturas sin fallos, pruebas de permisos, totales, selección y exportaciones aprobadas. Sin publicación.
+- [x] SEG-09C terminado en desarrollo. [Cancelación de lecturas](CANCELACION_LECTURAS_2026-12-12.md). 726 pruebas aprobadas, compilación y lint correctos. Validación externa del proxy y pooler pendiente. Sin publicación.
+- [x] SEG-09D terminado en desarrollo. [Cupos entre procesos](CAPACIDAD_INSTANCIAS_2026-12-12.md). Dos procesos ensayados, 32 pruebas aprobadas. Los contadores siguen siendo locales. Pendiente confirmar topología y capacidad reales. Sin publicación.
+- [x] SEG-10A. [Diseño de sesiones individuales](SESIONES_INDIVIDUALES_2026-12-12.md) terminado. 40 pruebas de backend y 9 de frontend sobre controles existentes, dos recorridos de maqueta. Sin activación ni publicación.
+- [x] SEG-10B. [Prototipo de sesiones](PROTOTIPO_SESIONES_2026-12-12.md) terminado en aislamiento. Dos procesos Node y PostgreSQL desechable. 192 pruebas backend aprobadas. Sin activación ni publicación.
+- [x] SEG-10C. [Cierre y revocación](REVOCACION_SESIONES_2026-12-12.md) terminados en el prototipo aislado. 203 pruebas aprobadas, compilación y lint correctos. Sin activación ni publicación.
+- [x] SEG-10D. [Operaciones sensibles y sesiones](SESIONES_OPERACIONES_2026-12-12.md) verificadas en el prototipo aislado. 214 pruebas aprobadas, compilación y lint correctos. Sin activación ni publicación.
+- [x] SEG-10E. [Inventario, privacidad, avisos y limpieza](INVENTARIO_SESIONES_2026-12-12.md) terminados en laboratorio y maqueta independiente. 221 pruebas backend, dos frontend y dos recorridos aprobados. Sin activación ni publicación.
+- [x] SEG-10F. [Reautenticación y transporte web](TRANSICION_SESIONES_2026-12-12.md) evaluados en laboratorio. 225 pruebas backend, nueve frontend y un recorrido Edge aprobados. Se conserva el transporte actual. Sin publicación.
+- [x] SEG-11. [Verificación reproducible de entrega](ENTREGA_REPRODUCIBLE_2026-12-12.md) terminada en desarrollo. 70 pruebas backend y nueve frontend aprobadas. Cero avisos de ejecución y dos bajos en el conjunto completo. Sin candidato aprobado ni publicación.
+- [ ] SEG-09. Completar medición integral en infraestructura representativa.
+- [x] SEG-06C terminado en desarrollo. [Diagnóstico local por turno](SEGURIDAD_INTEGRIDAD_TURNO_2026-12-11.md). 18/18 en normal y restringido, build y lint correctos. Sin publicación.
+- [x] SEG-05A terminado en desarrollo. [Alertas locales](SEGURIDAD_ALERTAS_2026-12-11.md) de captura, accesos y exportaciones. 116/116, build y lint aprobados.
+- [x] SEG-05B. [Reintentos y diagnóstico de alertas](ALERTAS_SEG05B_2026-12-26.md) terminados en desarrollo. 120 pruebas backend y un recorrido de componente en dos resoluciones. Sin publicación.
+- [x] SEG-05C. [Receptor independiente](ALERTAS_SEG05C_2026-12-26.md) ensayado en laboratorio. 126 pruebas backend y recorrido en Edge en dos resoluciones. Sin entrega externa.
+- [x] SEG-05D. [Reinicio del emisor](ALERTAS_SEG05D_2026-12-26.md) ensayado en laboratorio. 132 pruebas backend aprobadas. Sin activación en la API ni publicación.
+- [x] SEG-05E. [Capacidad y revisión de alertas agotadas](ALERTAS_SEG05E_2026-12-26.md) verificadas en laboratorio. 135 pruebas backend aprobadas. Sin activación en la API ni publicación.
+- [ ] SEG-05. Definir almacenamiento, destino externo, responsables, retención, acceso y acuse humano.
+- [x] SEG-04B. [Restauración con borradores y recibos](RECUPERACION_SEG04B_2026-12-17.md) probada en laboratorio. 20 pruebas aprobadas. Pendientes objetivos y simulacro externo.
+- [x] SEG-04A terminado en desarrollo. [Simulacro cifrado](SEGURIDAD_RECUPERACION_2026-12-11.md) con 7/7 aprobadas, build y lint correctos. SEG-04B pendiente de objetivos, responsables, copia independiente y recuperación integral.
+- [x] SEG-03C terminado en desarrollo. [Conexión dedicada y transición](SEGURIDAD_LOGIN_SQL_2026-12-11.md). 29/29 aprobadas, build y lint correctos. SEG-03D pendiente de autorización y evidencia externa. Sigue SEG-04 en desarrollo. Sin publicación.
+- [ ] SEG-03D — Validación externa y separación productiva.
+
+Las secciones inferiores conservan el historial. No sumar casillas antiguas como pendientes actuales ni inferir publicación de pruebas locales: reconciliar con documentos posteriores y con la ruta vigente. «Avanzar» no autoriza despliegues ni cambios productivos.
+
+## Compatibilidad y seguridad de Nest CLI: 2026-12-01 (solo desarrollo)
+
+- [x] CLI fijada en 12.0.15; retiradas las tres alertas moderadas restantes sin overrides incompatibles. Runtime sin cambios de versiones; backend/frontend conservan TypeScript 5.9.3.
+- [x] Instalación limpia y árbol completo válidos; dos pruebas nuevas verifican selección del compilador, metadatos, errores de tipos y recompilación automática. Generación en seco, build/lint, 42 pruebas frontend y recuperación de transacción múltiple a ambas resoluciones aprobados.
+- [x] Auditoría completa y de ejecución: cero vulnerabilidades conocidas reportadas en esta fecha.
+- [x] Regresión general: 686 pruebas backend aprobadas, cero fallos y cero omitidas. API/web locales disponibles con HTTP 200.
+- [ ] Sin publicación. Evidencia y límites: [SEGURIDAD_CLI_2026-12-01.md](SEGURIDAD_CLI_2026-12-01.md).
+
+## Herramientas de desarrollo: 2026-12-01 (solo desarrollo)
+
+- [x] Actualizados exclusivamente cross-spawn 7.1.2 y Terser 5.51.4 en lockfile; corregidas las dos alertas nuevas de argumentos batch en Windows y contenido original de mapas de código. Instalación limpia reproducida sin scripts de instalación.
+- [x] Dos regresiones nuevas aprobadas, compilación/lint correctos, 42 pruebas frontend y recuperación de transacción múltiple en navegador a ambas resoluciones aprobadas. Desarrollo disponible con datos conservados.
+- [x] Auditoría completa: cero críticas/altas y tres moderadas; dependencias de ejecución sin vulnerabilidades conocidas reportadas.
+- [x] Regresión general backend: 684 aprobadas, cero fallos y cero omitidas; API/web locales responden HTTP 200 después del reinicio.
+- [x] La cadena CLI/glob/minimatch se resolvió posteriormente en el bloque de compatibilidad de CLI de esta fecha. Evidencia inicial y límites: [SEGURIDAD_HERRAMIENTAS_2026-12-01.md](SEGURIDAD_HERRAMIENTAS_2026-12-01.md). Sin publicación ni migración.
+
+## Confirmación del inicio de sesión: 2026-12-01 (solo desarrollo)
+
+- [x] Identidad, rol y enrolamiento administrativo retenidos hasta confirmar acceso/auditoría; token emitido después de COMMIT, conservando trece horas y cambio obligatorio de contraseña.
+- [x] Treinta y cuatro comprobaciones nuevas; 59 dirigidas y 29 repetidas con rol SQL restringido aprobadas. Bloqueos concurrentes, ausencia de MFA y rollback de éxito verificados. Build/lint correctos.
+- [x] Regresión general: 682 pruebas backend aprobadas, sin fallos ni omitidas.
+- [ ] Sin publicación ni migración. Evidencia y límites: [SEGURIDAD_CONFIRMACION_LOGIN_2026-12-01.md](SEGURIDAD_CONFIRMACION_LOGIN_2026-12-01.md).
+
+## Cuenta, sesión y credenciales: 2026-12-01 (solo desarrollo)
+
+- [x] Lectura de sesión rechaza expiración posterior a la consulta y revalida MFA administrativo; contraseña/foto retienen enrolamiento durante escritura y auditoría. Cambio obligatorio, otros perfiles y revocación de cierre conservados.
+- [x] Dieciocho comprobaciones nuevas; 58 pruebas dirigidas y 14 repetidas con rol SQL restringido aprobadas. Dos esperas reales entre conexiones verificadas; build/lint correctos.
+- [x] Regresión general final: 648 pruebas backend aprobadas; matriz de cuenta y recuperación suman 28 comprobaciones con rol restringido. Recuperación del formulario múltiple comprobada en navegador a ambas resoluciones con APIs sintéticas.
+- [ ] Sin publicación ni migración. Evidencia y límites: [SEGURIDAD_CUENTA_SESION_2026-12-01.md](SEGURIDAD_CUENTA_SESION_2026-12-01.md).
+
+## Lecturas sensibles auxiliares: 2026-11-30 (solo desarrollo)
+
+- [x] Siete rutas auxiliares incluidas en revalidación final y auditoría sensible: notificaciones, turnos abiertos/acceso, contexto de transferencias, sucursales, comisiones y diagnóstico. GET/HEAD conservan permisos y contenido autorizado.
+- [x] Inventario automático de seis controladores y matriz HTTP/SQL posterior a autenticación: 16 comprobaciones aprobadas y repetidas con rol SQL restringido. Build/lint backend correctos.
+- [x] Regresión: 628 de 629 aprobadas inicialmente; expectativa antigua de exclusión de notificaciones actualizada. Comprobación final de los tres archivos afectados: 47 aprobadas, incluyendo agrupación de veinte consultas sin copiar contenido.
+- [ ] Sin publicación ni migración. Evidencia y coste: [SEGURIDAD_LECTURAS_AUXILIARES_2026-11-30.md](SEGURIDAD_LECTURAS_AUXILIARES_2026-11-30.md).
+
+## MFA en exportaciones después de esperas: 2026-11-30 (solo desarrollo)
+
+- [x] Corregida carrera reproducida: MFA se vuelve a consultar después de esperar por identidad y se conserva hasta COMMIT; rechazo tardío revierte auditoría y bloquea entrega.
+- [x] Cuatro escenarios SQL concurrentes y una prueba de caché nuevos; 18 comprobaciones con rol SQL restringido y siete frontend aprobadas. Build/lint backend correctos.
+- [x] Regresión general: 613 pruebas backend aprobadas, sin fallos ni omitidas.
+- [ ] Sin publicación ni migración. Evidencia: [SEGURIDAD_MFA_EXPORTACIONES_ESPERAS_2026-11-30.md](SEGURIDAD_MFA_EXPORTACIONES_ESPERAS_2026-11-30.md).
+
+## MFA administrativo en operaciones: 2026-11-30 (solo desarrollo)
+
+- [x] Frontera financiera común revalida y conserva enrolamiento administrativo antes de escribir o recuperar recibos. Incluye transacciones, pendientes, transferencias, Directorio y turnos; cajeros/transferistas sin requisito ni consulta MFA adicional.
+- [x] Regresión general de 606 pruebas aprobada; después de añadir dos comprobaciones finales, 78 pruebas dirigidas y 48 con rol SQL restringido aprobadas. Reintentos sin duplicación, conflictos, concurrencia del bloqueo compartido y continuidad del cajero comprobados. Build/lint correctos.
+- [ ] Sin publicación ni migración. Evidencia y límites: [SEGURIDAD_MFA_OPERACIONES_2026-11-30.md](SEGURIDAD_MFA_OPERACIONES_2026-11-30.md).
+
+## MFA durante cambios administrativos: 2026-11-30 (solo desarrollo)
+
+- [x] Enrolamiento administrativo revalidado y conservado dentro de la transacción de usuarios, roles, catálogos financieros, restablecimiento y revocación. Mantiene versión exacta, permisos y auditoría atómica.
+- [x] Trece comprobaciones nuevas, 73 pruebas dirigidas y 31 repetidas con rol SQL restringido aprobadas; eliminación concurrente comprobada en ambos órdenes. Build/lint backend correctos.
+- [x] Regresión general: 592 pruebas backend aprobadas, sin fallos ni omitidas.
+- [ ] Sin publicación ni migración. Alcance y límites: [SEGURIDAD_MFA_CATALOGOS_2026-11-30.md](SEGURIDAD_MFA_CATALOGOS_2026-11-30.md).
+
+## Autorización transaccional de exportaciones: 2026-11-30 (solo desarrollo)
+
+- [x] Identidad y auditoría de exportaciones bajo la transacción común: caducidad durante esperas o antes de COMMIT revierte el evento y bloquea entrega. Enrolamiento MFA administrativo revalidado.
+- [x] Ocho pruebas nuevas, 26 de regresión dirigida y 18 comprobaciones con rol SQL restringido aprobadas. Orden, formatos, totales, roles y alcance conservados; build/lint correctos.
+- [x] Regresión final: 579 pruebas backend y siete pruebas frontend de exportación aprobadas, sin fallos ni omitidas.
+- [ ] Sin publicación ni migración. Evidencia y límites: [SEGURIDAD_EXPORTACIONES_TRANSACCIONALES_2026-11-30.md](SEGURIDAD_EXPORTACIONES_TRANSACCIONALES_2026-11-30.md).
+
+## Entrega de consultas sensibles: 2026-11-30 (solo desarrollo)
+
+- [x] Identidad, rol, versión, cambio obligatorio, MFA y caducidad revalidados antes de entregar las lecturas sensibles inventariadas; GET/HEAD protegidos sin alterar el contenido autorizado.
+- [x] Auditoría auxiliar de éxito posterior a la aprobación final; fallos de validación no entregan contenido preparado. Escrituras y exportaciones mantienen sus controles propios.
+- [x] 26 pruebas nuevas aprobadas; 25 repetidas con rol restringido y una adicional con revocación desde conexión SQL independiente. HTTP y matriz de tres roles comprobados; build/lint correctos.
+- [x] Regresión final: 571 pruebas backend aprobadas, sin fallos ni omitidas; recuperación del registro múltiple comprobada en navegador con APIs sintéticas.
+- [ ] Sin publicación ni migración. Alcance y límites: [SEGURIDAD_ENTREGA_CONSULTAS_2026-11-30.md](SEGURIDAD_ENTREGA_CONSULTAS_2026-11-30.md).
+
+## Vigencia durante operaciones: 2026-11-30 (solo desarrollo)
+
+- [x] Expiración verificada ligada a un contexto privado por petición; aislamiento concurrente y rutas públicas sin herencia de sesión.
+- [x] Vigencia comprobada antes/después de esperar conexión e inicio y antes de COMMIT. Expiración revierte operación/auditoría/recibo; sin repetición automática ni falso error tras confirmación real.
+- [x] 28 pruebas dirigidas aprobadas, con pool/bloqueos SQL reales y HTTP concurrente. Build y lint correctos.
+- [x] Regresión final: 545 pruebas backend aprobadas, sin fallos ni omitidas; recuperación y liquidaciones comprobadas en navegador con APIs sintéticas. Servicios locales disponibles.
+- [ ] Sin publicación ni migración. Alcance y límites: [SEGURIDAD_VIGENCIA_OPERACIONES_2026-11-30.md](SEGURIDAD_VIGENCIA_OPERACIONES_2026-11-30.md).
+
+## Lectura de sesión y caducidad tras espera: 2026-11-29 (solo desarrollo)
+
+- [x] Identidad, rol, versión, permisos activos y requisito MFA del Administrador validados en una sola sentencia; sin caché ni foto en la lectura ligera. Caducidad comprobada otra vez al completar la espera SQL.
+- [x] 14 pruebas nuevas aprobadas y repetidas con rol SQL restringido; rechazos por versión, cuenta/rol, usuario y MFA, permisos actuales y cambio obligatorio conservados. Build/lint backend correctos.
+- [x] Regresión general: 534 pruebas backend aprobadas, sin fallos ni omitidas.
+- [ ] Sin publicación ni migración. Evidencia y alcance: [SEGURIDAD_LECTURA_SESION_2026-11-29.md](SEGURIDAD_LECTURA_SESION_2026-11-29.md).
+
+## Confirmación transaccional: 2026-11-29 (solo desarrollo)
+
+- [x] DatabaseService exige confirmación COMMIT; un rollback silencioso por error SQL capturado no devuelve éxito. Desconexiones durante el trabajo o la confirmación descartan la conexión, conservando el error y sin repetir escrituras.
+- [x] 17 comprobaciones dirigidas aprobadas: restricciones, auditoría, timeout, savepoints, restricción diferida, pool y desconexiones. Compilación/lint backend correctos y recorridos de pendientes/recuperación aprobados.
+- [x] Regresión general: 520 pruebas backend aprobadas, sin fallos ni omitidas.
+- [ ] Sin publicación ni migración. Evidencia y límites: [SEGURIDAD_CONFIRMACION_TRANSACCIONAL_2026-11-29.md](SEGURIDAD_CONFIRMACION_TRANSACCIONAL_2026-11-29.md).
+
+## Capacidad compartida de reportes: 2026-11-29 (solo desarrollo)
+
+- [x] Todas las familias de exportación comparten el techo existente de consultas pesadas; GET/HEAD de Pendientes también protegido. Política única por método y plantilla de ruta, sin limitar escrituras financieras.
+- [x] Saturación reproducida por HTTP antes de corregir. 29 pruebas dirigidas y seis repetidas con rol SQL restringido aprobadas; build/lint backend correctos.
+- [ ] Sin publicación. Pendientes paginado en desarrollo. Control por proceso ensayado localmente. Faltan topología y capacidad representativas. Evidencia: [SEGURIDAD_CAPACIDAD_REPORTES_2026-11-29.md](SEGURIDAD_CAPACIDAD_REPORTES_2026-11-29.md).
+
+## Panel General, sesión y cierre: 2026-11-29 (solo desarrollo)
+
+- [x] Sesión predeterminada de 13 horas y dos avisos (15/5 minutos), conservando inactividad, MFA, revocación y borrador temporal. Sustituye el ajuste anterior de 12 horas.
+- [x] Fecha general para resúmenes diarios, diferencias de efectivo por cajero/sucursal y pendientes con pagados opcionales. Monedas separadas, conteos incompletos explícitos y consultas con día de Managua.
+- [x] Advertencia en ambos formularios de cierre si queda diferencia sin registrar; cancelar no escribe y confirmar no registra diferencias automáticamente.
+- [x] Pruebas SQL, rol restringido, frontend y navegador; detalle en [PANEL_SESION_CIERRE_2026-11-29.md](PANEL_SESION_CIERRE_2026-11-29.md).
+- [ ] Sin publicación. Pendiente autorización para desplegar y verificar la configuración efectiva de duración en Render.
+
+## Vencimiento de sesión y borradores: 2026-11-27 (solo desarrollo)
+
+- [x] Diagnóstico de ocho horas respaldado por código y auditoría productiva de solo lectura en tres días; confirmado regreso a login e ingreso matutino por el titular.
+- [x] Ampliación posterior solicitada a 12 horas preparada en desarrollo y render.yaml; conserva 30 minutos de inactividad, MFA, revocación, aviso y borrador. Tokens anteriores conservan su vencimiento.
+- [x] Aviso previo, recuperación en memoria del registro nuevo por usuario/perfil/turno y conservación de referencia idempotente; sin renovación automática ni reducción de controles de acceso.
+- [x] Fallo temporal de red/5xx al comprobar sesión no elimina credenciales; 401 sigue exigiendo autenticación.
+- [x] 40 pruebas frontend, seis recorridos de navegador y build/lint aprobados. Prueba de respuesta incierta sin efecto duplicado y sin heredar borrador a otra cuenta.
+- [ ] Sin publicación. Recuperación persistente ante recarga/crash y otros formularios siguen pendientes; protección actual limitada a la misma pestaña y dos horas. Evidencia: [SESION_BORRADORES_2026-11-27.md](SESION_BORRADORES_2026-11-27.md).
+
+## Consultas de turnos e inicialización protegida: 2026-11-26 (solo desarrollo)
+
+- [x] Lista de traspasos sin escrituras globales; vencimientos filtrados con reloj efectivo, conservando participantes y Administrador.
+- [x] Inicialización excepcional de arqueos bajo transacción: sesión/rol/propietario/estado vigentes, bloqueos de solicitudes, caja actual, monedas ausentes únicamente y auditoría atómica. Conserva conteos existentes y concurrentes.
+- [x] 21 pruebas nuevas aprobadas, con dos esperas verificadas entre conexiones SQL independientes. Suite transaccional repetida con rol restringido; concurrencia con rol normal de pruebas.
+- [x] Regresión de 498 pruebas backend ejecutada: 497 aprobadas inicialmente y una expectativa antigua de mock corregida; las cuatro pruebas de su archivo se repitieron y aprobaron sin omisiones. 37 frontend y dos recorridos de navegador aprobados; build/lint correctos.
+- [ ] Sin publicación ni migración. No cierra todos los permisos ni los controles externos. Evidencia: [SEGURIDAD_CONSULTAS_TURNOS_2026-11-26.md](SEGURIDAD_CONSULTAS_TURNOS_2026-11-26.md).
 
 ## Candidato acumulado y seguridad de publicación: 2026-11-23 (publicado)
 

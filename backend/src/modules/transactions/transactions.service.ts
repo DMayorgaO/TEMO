@@ -1,3 +1,6 @@
+import {AdministrativePayment,settleAdministrative} from './administrative-payment';
+import { pendingSource } from './pending-table.query';
+import {verifyPayment} from './payment-draft';
 import {
   ConflictException,
   ForbiddenException,
@@ -519,60 +522,9 @@ export class TransactionsService {
     }));
   }
 
-  async listPending(user: AuthenticatedUser) {
+  async listPending(user: AuthenticatedUser, signal?: AbortSignal) {
     const result = await this.db.query(
-      `select
-         pp.id_pendiente as database_id,
-         concat('PEN-', lpad(pp.codigo_pendiente::text, 6, '0')) as id,
-         t.id_transaccion as transaction_database_id,
-         t.id_turno as shift_database_id,
-         concat(
-           'TRA-',
-           lpad(g.codigo_operacion::text, 6, '0'),
-           '-',
-           lpad(t.orden_grupo::text, 2, '0')
-         ) as transaction_id,
-         pp.tipo,
-         pp.estado,
-         pp.monto_original,
-         pp.saldo_pendiente,
-         pp.fecha_creacion,
-         pp.fecha_modificacion,
-         cp.nombre as contraparte,
-         m.codigo as moneda,
-         eb.codigo as entidad,
-         cm.codigo_operativo as codigo_movimiento,
-         cm.nombre_operativo as movimiento,
-         u.nombre_completo as cajero,
-         s.nombre as sucursal,
-         tu.estado as estado_turno
-       from temo.pagos_pendientes pp
-       join temo.transacciones t on t.id_transaccion = pp.id_transaccion
-       join temo.grupos_transacciones g
-         on g.id_grupo_transacciones = t.id_grupo_transacciones
-       join temo.turnos tu on tu.id_turno = t.id_turno
-       join temo.contrapartes cp on cp.id_contraparte = pp.id_contraparte
-       join temo.monedas m on m.id_moneda = pp.id_moneda
-       join temo.cuentas_movimientos cm
-         on cm.id_cuenta_movimiento = t.id_cuenta_movimiento
-       join temo.cuentas_bancarias cb on cb.id_cuenta = cm.id_cuenta
-       join temo.entidades_bancarias eb on eb.id_entidad = cb.id_entidad
-       join temo.usuarios u on u.id_usuario = t.id_cajero
-       join temo.sucursales s on s.id_sucursal = t.id_sucursal
-       where t.estado <> 'ANULADA'
-         and (
-           $1 = 'JEFA'
-           or ($1='CAJERO' and t.id_cajero=$2::uuid and tu.estado='EN_REVISION')
-           or exists (
-             select 1
-             from temo.turnos active_shift
-             where active_shift.id_cajero = $2::uuid
-               and active_shift.estado in ('ABIERTO', 'PENDIENTE_APROBACION')
-               and active_shift.id_sucursal = t.id_sucursal
-               and (active_shift.fecha_apertura at time zone 'America/Managua')::date = (tu.fecha_apertura at time zone 'America/Managua')::date
-           )
-         )
-       order by
+      pendingSource + `       order by
          case pp.estado
            when 'PENDIENTE' then 0
            when 'ABONADO' then 1
@@ -580,7 +532,7 @@ export class TransactionsService {
            else 3
          end,
          pp.fecha_creacion desc`,
-      [user.roleCode, user.id],
+      [user.roleCode, user.id], signal,
     );
     return result.rows;
   }
@@ -804,7 +756,7 @@ export class TransactionsService {
        left join temo.contrapartes cp on cp.id_contraparte=pp.id_contraparte
        join temo.monedas m on m.id_moneda = ap.id_moneda
        join temo.transacciones t on t.id_transaccion = ap.id_transaccion
-       where ap.id_lote_liquidacion in (
+       where (ap.id_turno_aplicacion is not null or ap.id_transaccion in (select id_transaccion from temo.transacciones where id_grupo_transacciones=$1)) and ap.id_lote_liquidacion in (
          select linked.id_lote_liquidacion from temo.abonos_pendientes linked
          join temo.transacciones operation on operation.id_transaccion=linked.id_transaccion where operation.id_grupo_transacciones=$1
        )
@@ -1390,6 +1342,7 @@ export class TransactionsService {
 
       await assertShiftNotSubmitted(client,activeShift.id_turno,user);
       const rateId = await this.resolveExchangeRate(client, input, user.id);
+      if(input.paymentVersion)await verifyPayment(client,user,[pendingId],'INDIVIDUAL',activeShift.id_turno,input.paymentVersion);
       const amount = Number(pending.saldo_pendiente);
       const primaryDirection: MoneyDirection =
         pending.tipo === 'POR_COBRAR' ? 'ENTRA' : 'SALE';
@@ -1580,7 +1533,8 @@ export class TransactionsService {
     },result=>this.authorizePaymentReplay(client,[result.paymentId],user)));
   }
 
-  payPendingBatch(input: PayPendingBatchInput, user: AuthenticatedUser) {
+  payPendingBatch(input: PayPendingBatchInput | AdministrativePayment, user: AuthenticatedUser) {
+    if ('scope' in input) return this.db.transaction(client=>settleAdministrative(client,input,user));
     return this.db.transaction(async (client) => financialRequest(client,{
       actor:user,operation:'LIQUIDAR_PENDIENTES',requestId:input.requestId,payload:input,roles:['JEFA','CAJERO'],
     },async()=>{
@@ -1644,6 +1598,7 @@ export class TransactionsService {
       }
 
       await assertShiftNotSubmitted(client,activeShift.id_turno,user);
+      if(input.paymentVersion)await verifyPayment(client,user,input.pendingIds,input.method,activeShift.id_turno,input.paymentVersion);
       const totalAmount = pendings.reduce((sum, pending) => sum + Number(pending.saldo_pendiente), 0);
       const primaryDirection: MoneyDirection = reference.tipo === 'POR_COBRAR' ? 'ENTRA' : 'SALE';
       const rateId = await this.resolveExchangeRate(client, input, user.id);
@@ -1966,11 +1921,11 @@ export class TransactionsService {
       values($1,'CORREGIR','abonos_pendientes',$2,$3::jsonb,$4::jsonb)`, [user.id,payment.id_abono,JSON.stringify(payment),JSON.stringify(input)]);
   }
 
-  async applyHistoricalRows(rows: QueryResultRow[]) {
+  async applyHistoricalRows(rows: QueryResultRow[], signal?: AbortSignal) {
     if (!rows.length) return rows;
     const revisions = await this.db.query(
       'select id_transaccion,proyeccion,anulada from temo.correcciones_transacciones_cerradas where id_transaccion=any($1::uuid[])',
-      [rows.map(row => row.database_id)],
+      [rows.map(row => row.database_id)], signal,
     );
     const indexed = new Map(revisions.rows.map(row => [row.id_transaccion, row]));
     return rows.map(row => {
@@ -2008,6 +1963,19 @@ export class TransactionsService {
       JSON.stringify({ ...(previous.rows[0] ?? {}), auditTransaction: auditBefore }),
       JSON.stringify({ ...next, cierrePreservado: true,
         auditTransaction: { ...(input ?? auditBefore), estado: annul ? 'ANULADA' : transaction.estado_transaccion } })]);
+  }
+
+  async authorizeGroupDraft(client:PoolClient,user:AuthenticatedUser,shift:string,group:string,version:string){
+    const members=await client.query(`select t.id_transaccion from temo.transacciones t
+      left join temo.correcciones_transacciones_cerradas h using(id_transaccion)
+      where t.id_grupo_transacciones=$1 and t.id_turno=$2 and t.estado<>'ANULADA' and not coalesce(h.anulada,false)
+      order by t.orden_grupo limit 51`,[group,shift]);
+    if(!members.rowCount||members.rows.length>50)throw this.obsoleteEdit();
+    for(const member of members.rows){
+      const row=await this.loadEditableTransaction(client,member.id_transaccion,user);
+      if(row.id_grupo_transacciones!==group||row.id_turno!==shift)throw this.obsoleteEdit();
+    }
+    await this.checkEditVersion(client,group,version,true);
   }
 
   private async loadEditableTransaction(

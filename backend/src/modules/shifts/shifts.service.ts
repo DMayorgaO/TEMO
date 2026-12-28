@@ -72,7 +72,7 @@ export class ShiftsService {
     return data;
   }
 
-  async dashboard(user: AuthenticatedUser, from?: string, to?: string, day?: string) {
+  async dashboard(user: AuthenticatedUser, from?: string, to?: string, day?: string, signal?: AbortSignal) {
     this.requireBoss(user);
     return this.db.transaction(async client => {
       await client.query('set transaction isolation level repeatable read read only');
@@ -103,8 +103,9 @@ export class ShiftsService {
         order by s.nombre,e.codigo,m.codigo,cb.alias`);
       const available = new Set(accounts.rows.map(row=>`${row.branch_id}:${row.account_id}`));
       const shifts = await client.query(`select t.id_turno from temo.turnos t
-        where t.estado in ('ABIERTO','PENDIENTE_APROBACION') or (t.estado='CERRADO'
-        and (t.fecha_cierre at time zone 'America/Managua')::date=$1::date)`,[clock.today]);
+        where t.estado in ('ABIERTO','PENDIENTE_APROBACION','EN_REVISION','CERRADO')
+        and t.fecha_apertura>=($1::date::timestamp at time zone 'America/Managua')
+        and t.fecha_apertura<(($1::date+1)::timestamp at time zone 'America/Managua')`,[tableDay]);
       const balances = shifts.rows.length ? await this.loadBalances(shifts.rows.map(row=>row.id_turno),client) : [];
       // An account is shared: choose its latest active reading, never sum successive shifts.
       const shared = new Map<string, typeof balances[number]>();
@@ -138,11 +139,49 @@ export class ShiftsService {
       ) select a.branch_id,a.branch,a.entity,a.currency,
           coalesce(sum(m.income),0) as income,coalesce(sum(m.expense),0) as expense
         from active_accounts a left join movements m on m.id_cuenta=a.id_cuenta and m.id_sucursal=a.branch_id
-        group by a.branch_id,a.branch,a.entity,a.currency order by a.branch,a.entity,a.currency`,[clock.today]);
+        group by a.branch_id,a.branch,a.entity,a.currency order by a.branch,a.entity,a.currency`,[tableDay]);
+      const cashDifferences = await this.dashboardCashDifferences(client, tableDay);
+      const pendings = await client.query(`select s.id_sucursal as branch_id,s.nombre as branch,
+        u.id_usuario as cashier_id,u.nombre_completo as cashier,m.codigo as currency,pp.tipo as type,pp.estado as state,
+        count(*)::int as count,sum(pp.monto_original) as original,sum(pp.saldo_pendiente) as outstanding
+        from temo.pagos_pendientes pp join temo.transacciones t on t.id_transaccion=pp.id_transaccion
+        join temo.sucursales s on s.id_sucursal=t.id_sucursal join temo.usuarios u on u.id_usuario=t.id_cajero
+        join temo.monedas m on m.id_moneda=pp.id_moneda
+        where pp.estado in ('PENDIENTE','ABONADO','VENCIDO','PAGADO') and t.estado<>'ANULADA'
+          and not exists(select 1 from temo.correcciones_transacciones_cerradas h where h.id_transaccion=t.id_transaccion and h.anulada)
+          and pp.fecha_creacion>=($1::date::timestamp at time zone 'America/Managua')
+          and pp.fecha_creacion<(($1::date+1)::timestamp at time zone 'America/Managua')
+        group by s.id_sucursal,s.nombre,u.id_usuario,u.nombre_completo,m.codigo,pp.tipo,pp.estado
+        order by s.nombre,u.nombre_completo,m.codigo,pp.tipo,pp.estado`,[tableDay]);
+      const observedAt = (await client.query('select transaction_timestamp() as at')).rows[0].at;
       return {today:clock.today,tableDay,from:start,to:end,counts:counts.rows,accounts:accounts.rows,
+        cashDifferences,pendings:pendings.rows,observedAt,
         banks:[...new Set([...accounts.rows,...counts.rows].map(row=>row.entity))].sort(),balances:[...shared.values()],
-        lafise:balances.filter(row=>row.entity==='LAFISE' && row.shift_day===clock.today),reconciliation:reconciliation.rows};
-    });
+        lafise:balances.filter(row=>row.entity==='LAFISE' && row.shift_day===tableDay),reconciliation:reconciliation.rows};
+    }, signal);
+  }
+
+  private async dashboardCashDifferences(client: PoolClient, day: string) {
+    const shifts = await client.query(`select t.id_turno as shift_id,t.estado as state,t.cambio_nio,
+      s.id_sucursal as branch_id,s.nombre as branch,u.id_usuario as cashier_id,u.nombre_completo as cashier
+      from temo.turnos t join temo.sucursales s using(id_sucursal) join temo.usuarios u on u.id_usuario=t.id_cajero
+      where t.estado in ('ABIERTO','PENDIENTE_APROBACION','EN_REVISION','CERRADO')
+        and t.fecha_apertura>=($1::date::timestamp at time zone 'America/Managua')
+        and t.fecha_apertura<(($1::date+1)::timestamp at time zone 'America/Managua')
+      order by s.nombre,u.nombre_completo,t.fecha_apertura`,[day]);
+    const rows = [];
+    for (const shift of shifts.rows) {
+      const counts = await this.loadCashCounts(shift.shift_id,client);
+      const counted = counts[shift.state==='CERRADO'?'CIERRE_CONTADO':'ACTUAL'];
+      const summary = await this.loadCashSummary(shift.shift_id,client);
+      const complete = !!counted?.NIO && !!counted?.USD;
+      // Same net difference as Arqueo: NIO + USD at buy rate, less expected and already registered.
+      const nio = complete ? counted.NIO!.total + counted.USD!.total * summary.expectedGeneralRate
+        - summary.expectedGeneral.NIO - Number(shift.cambio_nio) : null;
+      rows.push({...shift,registeredNio:Number(shift.cambio_nio),differenceNio:nio,
+        differenceUsd:nio===null?null:nio/summary.expectedGeneralRate,complete});
+    }
+    return rows;
   }
 
   async list(user: AuthenticatedUser, selectedIds?: string[]) {
@@ -185,7 +224,7 @@ export class ShiftsService {
     if (!shift) {
       return null;
     }
-    await this.ensureCurrentCashCount(shift.database_id, user.id);
+    await this.ensureCurrentCashCount(shift.database_id, user);
     return this.loadShiftDetail(shift);
   }
 
@@ -286,6 +325,8 @@ export class ShiftsService {
 
   async openPrepared(shiftId: string, user: AuthenticatedUser) {
     const openedId = await this.db.transaction(async (client) => {
+      // Catalog writers take the exclusive counterpart before identity/shift locks.
+      await client.query('select pg_advisory_xact_lock_shared(741260810)');
       await validateFinancialActor(client,user,['CAJERO']);
       const prepared = await client.query<{
         id_turno: string;
@@ -302,6 +343,24 @@ export class ShiftsService {
       if (!shift) throw new ConflictException('El turno ya no esta pendiente de apertura.');
       if (shift.id_cajero !== user.id) {
         throw new ForbiddenException('Solo el cajero asignado puede abrir este turno.');
+      }
+      // Use the same branch mutex as register allocation. Preparation is not a
+      // permanent authorization to use a disabled box or a revoked assignment.
+      await client.query('select id_sucursal from temo.sucursales where id_sucursal=$1 for update', [shift.id_sucursal]);
+      const available = await client.query(
+        `select 1 from temo.turnos t
+         join temo.sucursales s on s.id_sucursal=t.id_sucursal
+         join temo.cajas c on c.id_caja=t.id_caja and c.id_sucursal=s.id_sucursal
+         join temo.usuarios_sucursales us on us.id_sucursal=s.id_sucursal and us.id_usuario=t.id_cajero
+         where t.id_turno=$1 and s.estado='ACTIVO' and c.estado='ACTIVO'
+           and not exists(select 1 from temo.turnos other
+             where other.id_caja=t.id_caja and other.id_turno<>t.id_turno
+               and other.estado in ('PENDIENTE_APERTURA','ABIERTO','PENDIENTE_APROBACION'))
+         for share of c,us`,
+        [shiftId],
+      );
+      if (!available.rowCount) {
+        throw new ConflictException('La sucursal, la caja o la asignacion del cajero ya no estan disponibles. Solicite al Administrador revisar el turno preparado.');
       }
       const active = await client.query(
         `select 1 from temo.turnos
@@ -679,6 +738,10 @@ export class ShiftsService {
        where sc.id_usuario_solicitud = $1
          and sc.estado = 'ATENDIDA'
          and sc.fecha_notificacion_cajero_leida is null
+         and not exists (
+           select 1 from temo.traspasos_turno h
+           where h.id_turno_origen = sc.id_turno and h.estado = 'ACEPTADO' and h.modo = 'CON_CIERRE'
+         )
        union all
        select
          n.id_notificacion as id,
@@ -723,8 +786,19 @@ export class ShiftsService {
     return result.rows;
   }
 
-  async acknowledgeNotification(notificationId: string, user: AuthenticatedUser) {
+  async acknowledgeNotification(notificationId: string, user: AuthenticatedUser, ids?: string[]) {
     return this.db.transaction(async client => {
+    if (ids) {
+      await validateFinancialActor(client, user, ['JEFA']);
+      const read = await client.query(
+        `update temo.notificaciones_usuarios
+         set fecha_lectura = coalesce(fecha_lectura, now())
+         where id_usuario_destino = $1 and id_notificacion = any($2::uuid[])
+         returning id_notificacion`, [user.id, ids],
+      );
+      if (read.rowCount !== ids.length) throw new NotFoundException('El resumen contiene avisos no disponibles.');
+      return { acknowledged: read.rowCount };
+    }
     await validateFinancialActor(client, user, ['JEFA', 'CAJERO', 'TRANSFERISTA']);
     const generic = await client.query(
       `update temo.notificaciones_usuarios
@@ -1148,30 +1222,29 @@ export class ShiftsService {
     }
   }
 
-  private async ensureCurrentCashCount(shiftId: string, userId: string) {
-    const existing = await this.db.query(
-      `select 1 from temo.arqueos where id_turno = $1 and tipo = 'ACTUAL' limit 1`,
-      [shiftId],
-    );
-    if (existing.rowCount) {
-      return;
-    }
-    const shift = await this.db.query<{ id_caja: string } & QueryResultRow>(
-      `select id_caja from temo.turnos where id_turno = $1`,
-      [shiftId],
-    );
-    const opening = await this.loadCashCounts(shiftId);
-    await this.persistCashCounts(
-      this.db,
-      shiftId,
-      shift.rows[0].id_caja,
-      userId,
-      'ACTUAL',
-      {
-        NIO: opening.APERTURA?.NIO?.lines ?? [],
-        USD: opening.APERTURA?.USD?.lines ?? [],
-      },
-    );
+  private async ensureCurrentCashCount(shiftId: string, user: AuthenticatedUser) {
+    const existing = await this.db.query<{ codigo: string } & QueryResultRow>(
+      `select m.codigo from temo.arqueos a join temo.monedas m using(id_moneda)
+       where a.id_turno=$1 and a.tipo='ACTUAL'`, [shiftId]);
+    if (['NIO', 'USD'].every(currency => existing.rows.some(row => row.codigo === currency))) return;
+    // Compatibility repair for legacy/incomplete counts is a write, even when
+    // reached from current(). Serialize and authorize it like an explicit edit.
+    await this.db.transaction(async client => {
+      const shift = await this.lockWritableShift(client, shiftId, user);
+      if (shift.id_cajero !== user.id) throw new ConflictException('El turno cambio de cajero. Actualice la pantalla.');
+      const counts = await this.loadCashCounts(shiftId, client);
+      const initialized: CurrencyCode[] = [];
+      for (const currency of ['NIO', 'USD'] as CurrencyCode[]) {
+        if (counts.ACTUAL?.[currency]) continue;
+        await this.persistCashCount(client, shiftId, shift.id_caja, user.id, 'ACTUAL', currency,
+          counts.APERTURA?.[currency]?.lines ?? []);
+        initialized.push(currency);
+      }
+      if (initialized.length) await client.query(
+        `insert into temo.bitacora(id_usuario,accion,tabla,id_registro,datos_nuevos)
+         values($1,'ACTUALIZAR','turnos',$2,jsonb_build_object('evento','INICIALIZAR_ARQUEO_ACTUAL','monedas',$3::text[]))`,
+        [user.id, shiftId, initialized]);
+    });
   }
 
   private async loadCashCounts(shiftId: string, database: Queryable = this.db) {

@@ -1,0 +1,15 @@
+# SEG-04A — Simulacro local de recuperación
+
+Terminado en desarrollo el 11 de diciembre. SEG-04 continúa avanzado. Antecedente en DESPLIEGUE_2026-11-23.md. Se conservó la regla de restaurar exclusivamente en un destino nuevo.
+
+En la raíz con backend compilado, PostgreSQL 18 y preview activo, definir TEMO_TEST_LOGIN=1 y TEMO_TEST_RECOVERY=1 y ejecutar node --test backend/tests/dedicated-login.test.cjs. El helper recovery-drill.cjs usa la instancia desechable de SEG-03C y el manifiesto de recuperación existente. Preview solo aporta esquema. El origen sintético contiene una sucursal y una entrada de auditoría con valores NIO y USD. No se ejecutaron movimientos bancarios.
+
+Se cifró el archivo de pg_dump en memoria con AES-256-GCM y clave efímera. Clave incorrecta, modificación y truncamiento impidieron la restauración. Se creó una base nueva dentro del mismo clúster, con roles ya existentes. Se reaplicó la restricción de permisos de base para PUBLIC. Coincidieron 62 tablas, 7 secuencias y 1.533 elementos estructurales antes de nuevas escrituras. La API restringida pudo leer e insertar auditoría con numeración distinta y se rechazó el borrado. El manifiesto detectó una entrada posterior al corte y confirmó que el origen la conservaba.
+
+Primera ejecución fallida por el nombre de columna del ensayo. Corregido a numero_auditoria y repetido completo con 7/7 aprobadas, incluida la contenedora. Copia cifrada 230 ms, restauración 942 ms, desde descifrado hasta verificación 1.153 ms incluyendo restauración. Build y lint aprobados con aviso habitual de tamaño del frontend. Instancia retirada. El volumen mínimo, el límite de 32 MiB del ensayo y los roles compartidos impiden extrapolar tiempos o acreditar recuperación independiente. El cifrado del ensayo no modifica scripts de respaldo ni protege copias existentes.
+
+## SEG-04B pendiente de decisiones y evidencia externa
+
+El titular debe fijar pérdida máxima tolerable de registros (RPO), tiempo máximo hasta reabrir (RTO), responsable y suplente. Registrar frecuencia y antigüedad de la última copia verificada, retención, ubicación independiente cifrada y prueba de acceso de emergencia. Custodiar aparte la clave de copia, clave MFA compatible, configuración, certificados y versiones de API/web. Registrar referencias sin valores secretos.
+
+Para el simulacro integral, cronometrar desde declaración de incidente. Pausar escrituras y preservar origen, registros y corte horario. Recuperar en infraestructura aislada con volumen representativo, recrear roles y verificar privilegios, versiones, migraciones, manifiesto y secuencias. Verificar acceso MFA y conciliación de turnos, saldos por moneda, pendientes, recibos y auditoría contra el corte. Identificar operaciones posteriores por referencia y contrastar con comprobantes antes de decidir su tratamiento. No repetirlas automáticamente. Ante divergencias conservar ambos destinos separados y detener el cambio. Registrar intervalo sin cobertura y tiempo hasta reapertura autorizada, comparar con objetivos y documentar diferencias. No sustituir producción durante un simulacro.

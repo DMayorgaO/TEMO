@@ -17,7 +17,8 @@ const roles: Record<string, readonly string[]> = {
   openPrepared: cashier, update: boss, updateClosed: boss, saveCashCount: cashRoles,
   saveBalances: cashRoles, requestClose: cashier, close: boss, rejectClose: boss,
 };
-const emptyBodies = new Set(['cancelClose', 'handoverResolve', 'acknowledge', 'openPrepared', 'rejectClose']);
+// acknowledge accepts only the strict optional list checked by ShiftsController.
+const emptyBodies = new Set(['cancelClose', 'handoverResolve', 'openPrepared', 'rejectClose']);
 
 export class ShiftsRouteGuard implements CanActivate {
   canActivate(context: ExecutionContext): boolean {

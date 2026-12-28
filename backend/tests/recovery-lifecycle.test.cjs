@@ -23,6 +23,8 @@ test('preview: recovery codes follow identity lifecycle without blocking legitim
    catch(e){await c.query('rollback to savepoint '+sp);await c.query('release savepoint '+sp);throw e;}
   }};
   const user=await fixture(c),admin=await fixture(c),auth=new AuthService(db,config),catalogs=new CatalogsService(db),sent=[];
+   await c.query("insert into temo.usuario_mfa(id_usuario,secreto_cifrado) values($1,'synthetic-not-otp')",[user.id]);
+   await c.query("insert into temo.usuario_mfa(id_usuario,secreto_cifrado) values($1,'synthetic-not-otp')",[admin.id]);
   auth.sendRecoveryEmail=async(to,name,code)=>sent.push({to,code});
   const edit=patch=>catalogs.save('users',user.id,{firstName:'Recovery',lastName:'Lifecycle',username:user.username,email:user.email,role:'JEFA',status:'ACTIVO',...patch},admin);
   const state=async()=>(await c.query('select contrasena_hash,version_sesion,correo from temo.usuarios where id_usuario=$1',[user.id])).rows[0];
@@ -96,6 +98,7 @@ test('preview: recovery confirmation waits for identity edits and rejects the ol
   const a=new Client(options),b=new Client(options);await a.connect();await b.connect();let user,admin,pending;
   try{
    user=await fixture(a);admin=await fixture(a);const sent=[];
+   await a.query("insert into temo.usuario_mfa(id_usuario,secreto_cifrado) values($1,'synthetic-not-otp')",[admin.id]);
    const auth=new AuthService({query:(sql,args)=>a.query(sql,args),transaction:transaction(a)},config);
    auth.sendRecoveryEmail=async(to,name,code)=>sent.push(code);
    await auth.requestPasswordRecovery(user.username,'','Fixture');

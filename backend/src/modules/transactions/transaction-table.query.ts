@@ -104,10 +104,10 @@ export function buildTransactionTableQuery(input: ReturnType<typeof parseTransac
   return { sql, params };
 }
 
-export async function readTransactionTable(db: DatabaseService, user: AuthenticatedUser, query: unknown, exportAll = false) {
+export async function readTransactionTable(db: DatabaseService, user: AuthenticatedUser, query: unknown, exportAll = false, signal?: AbortSignal) {
   requireTransactionReader(user);
   const input = parseTransactionTable(query);
   const { sql, params } = buildTransactionTableQuery(input, user, exportAll);
-  const result = await db.query(sql, params);
+  const result = await db.query(sql, params, signal);
   return result.rows[0] as { total: number; totals: Record<string, { income: string; expense: string }>; rows: Record<string, unknown>[] };
 }

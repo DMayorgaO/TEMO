@@ -24,7 +24,7 @@ test('HTTP operational matrix: every financial route rejects unauthorized identi
  const service=()=>new Proxy({}, {get:(_,name)=>name==='then'?undefined:(...args)=>{calls++;events.push({name,args});return [];}});
  const db={query:async(sql)=>{calls++;return {rowCount:1,rows:sql.includes('as totals')?[{total:0,totals:{},rows:[]}]:[]};},transaction:async work=>work({query:async()=>{calls++;return {rowCount:1,rows:[{}]};}})};
  const controllers=[TransactionsController,TransfersController,DollarPurchasesController];
- class Fixture{}Module({controllers,providers:[{provide:DatabaseService,useValue:db},...[TransactionsService,TransfersService,DollarPurchasesService].map(provide=>({provide,useValue:service()}))]})(Fixture);
+ class Fixture{}Module({controllers,providers:[{provide:DatabaseService,useValue:db},...[TransactionsService,TransfersService,DollarPurchasesService,require('../dist/modules/transactions/batch-draft-gateway').BatchDraftGateway].map(provide=>({provide,useValue:service()}))]})(Fixture);
  const app=await NestFactory.create(Fixture,{logger:false});app.setGlobalPrefix('api');
  app.useGlobalGuards(new AuthGuard(new Reflector(),{validateAccessToken:async token=>{
    if(token==='REVOKED')throw new UnauthorizedException('Expired');
@@ -34,11 +34,11 @@ test('HTTP operational matrix: every financial route rejects unauthorized identi
  try{await app.listen(0,'127.0.0.1');const url=await app.getUrl();
   const invoke=(method,path,role,body)=>fetch(url+'/api/'+path,{method,headers:{...(role?{authorization:'Bearer '+role}:{}),'content-type':'application/json'},...(method==='GET'?{}:{body:JSON.stringify(body??{})})});
   const routes=controllers.flatMap(C=>Object.getOwnPropertyNames(C.prototype).filter(name=>Reflect.hasMetadata(METHOD_METADATA,C.prototype[name])).map(name=>({name,controller:C,method:RequestMethod[Reflect.getMetadata(METHOD_METADATA,C.prototype[name])],path:[Reflect.getMetadata(PATH_METADATA,C),Reflect.getMetadata(PATH_METADATA,C.prototype[name])].filter(p=>p&&p!=='/').join('/').replace(':id',id)})));
-  assert.equal(routes.length,23,'Update the explicit matrix when adding a route');
+  assert.equal(routes.length,28,'Update the explicit matrix when adding a route');
   for(const route of routes){
    const {method,path,name,controller}=route;
    const body=controller===TransfersController?(name==='void'?{reason:'QA reason',requestId:id,expectedVersion:'1'}:transfer):inputs[name];
-   const allowed=controller===TransfersController?['JEFA','CAJERO','TRANSFERISTA']:['JEFA','CAJERO'];
+   const allowed=name==='batchDraft'?['CAJERO']:controller===TransfersController?['JEFA','CAJERO','TRANSFERISTA']:['JEFA','CAJERO'];
    for(const role of [null,'REVOKED','UNKNOWN','JEFA-password','CAJERO-password','JEFA-missing','JEFA-string',...['JEFA','CAJERO','TRANSFERISTA']]){
     const before=calls,r=await invoke(method,path,role,body);checked++;
     const ok=allowed.includes(role);
@@ -47,7 +47,7 @@ test('HTTP operational matrix: every financial route rejects unauthorized identi
     else assert.ok(calls>before,'Allowed request reaches its handler');
    }
    for(const query of ['roleCode=JEFA','shiftId='+id,'limit=1&limit=2','ids%5B%5D='+id]){
-    const before=calls,r=await invoke(method,path+'?'+query,'JEFA',body);checked++;
+    const before=calls,r=await invoke(method,path+'?'+query,allowed[0],body);checked++;
     assert.equal(r.status,400,`${method} ${path}?${query}`);assert.equal(calls,before);
    }
    if(path.includes(id)){

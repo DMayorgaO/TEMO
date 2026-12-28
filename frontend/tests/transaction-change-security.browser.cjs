@@ -28,7 +28,17 @@ const shift={database_id:shiftId,id:'TUR-000100',estado:'ABIERTO',sucursal:'SUCU
           if(JSON.stringify(attempts.at(-1))!==JSON.stringify(attempts[0])){
             await route.fulfill({status:409,contentType:'application/json',body:JSON.stringify({message:'La solicitud ya fue aplicada con otros datos.'})});return;
           }
-          confirmed=true;body={updated:size,voided:editing?0:size,id:ids[0],status:'ANULADA',historical};
+          if(p.endsWith('/group')){
+            const {updates,voidIds}=attempts.at(-1);
+            assert.equal(updates.length,editing?size:0);
+            assert.equal(voidIds.length,editing?0:size);
+            if(scenario==='void-many'&&attempts.length===2){
+              await route.fulfill({json:{updated:size,voided:size}});
+              return;
+            }
+            body={updated:updates.length,voided:voidIds.length};
+          }else body={id:ids[0],status:'ANULADA',historical};
+          confirmed=true;
         }else if(p==='/auth/me')body={user};
         else if(p==='/shifts/access')body={active:shift,prepared:null};
         else if(p==='/shifts/current'||p===`/shifts/${shiftId}`)body=shift;
@@ -110,14 +120,23 @@ const shift={database_id:shiftId,id:'TUR-000100',estado:'ABIERTO',sucursal:'SUCU
       if(editing){
         const description=modal.locator('.transaction-form-description textarea');
         await description.fill('Changed after uncertain response');await save.click();
-        await page.getByText('La solicitud ya fue aplicada con otros datos.',{exact:true}).last().waitFor();
-        assert.equal(attempts.at(-1).requestId,attempts[0].requestId);
+        await modal.getByText('Hay una edición sin confirmar. Revise el registro antes de cambiar los datos.',{exact:true}).waitFor();
+        assert.equal(attempts.length,1,'A changed edit must be rejected locally before any retry');
+        assert.equal(await description.inputValue(),'Changed after uncertain response');
         await description.fill('Fixture');
       }
       await page.screenshot({path:path.resolve(__dirname,`../../tmp/transaction-change-${scenario}.png`),fullPage:true});
       await send();
+      if(scenario==='void-many'){
+        await modal.getByText('Confirmación incompleta. Revise el registro antes de reintentar.',{exact:true}).waitFor();
+        assert.equal(attempts.length,2);
+        assert.deepEqual(attempts[1],attempts[0]);
+        assert.ok(await modal.isVisible());
+        await send();
+      }
       if(editing||size>1)await modal.waitFor({state:'hidden'});
       else await page.getByRole('heading',{name:scenario==='void-later'?'Resultado confirmado':'Transacción anulada',exact:true}).waitFor();
+      assert.equal(attempts.length,scenario==='void-many'?3:2,'Only explicit retries reach the API');
       assert.deepEqual(attempts.at(-1),attempts[0],`${scenario}: manual retry retains reference and payload`);
       if(editing){
         assert.ok((await row.innerText()).includes('30.00'),'Refresh shows current server data rather than an old receipt');

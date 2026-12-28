@@ -1,3 +1,6 @@
+import { DraftWriter } from '../utils/draft-writer';
+import { sessionWarningStage } from '../utils/session-warning';
+import { VolatileDraft } from '../utils/volatile-draft';
 import { CopyOnDoubleClick, directoryClipboardNumber } from '../components/CopyOnDoubleClick';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
@@ -3262,7 +3265,7 @@ function useOperationalRefresh(
   }, [enabled, intervalMs]);
 }
 
-function CashierShiftWaiting({ user, preparedShift, onOpen, onLogout }: { user: AuthUser; preparedShift: ShiftAccessSummary | null; onOpen: () => Promise<void>; onLogout: () => void }) {
+function CashierShiftWaiting({ user, preparedShift, onOpen, onLogout, onReceived }: { user: AuthUser; preparedShift: ShiftAccessSummary | null; onReceived: () => void; onOpen: () => Promise<void>; onLogout: () => void }) {
   const [opening, setOpening] = useState(false);
   const [error, setError] = useState('');
   async function openPrepared() {
@@ -3280,7 +3283,7 @@ function CashierShiftWaiting({ user, preparedShift, onOpen, onLogout }: { user: 
       <span>{preparedShift ? `${preparedShift.sucursal} · ${preparedShift.caja}` : 'El Administrador todavía no ha preparado un turno para tu usuario.'}</span>
       {error && <p className="login-error" role="alert">{error}</p>}
       <div className="shift-waiting-actions">
-        <ShiftHandovers userId={user.id} request={apiRequest} onChanged={announceOperationalDataChange}/>
+        <ShiftHandovers userId={user.id} request={apiRequest} onReceived={onReceived} onChanged={announceOperationalDataChange}/>
         {preparedShift && <button type="button" className="primary-button" disabled={opening} onClick={() => void openPrepared()}><LogIn size={18}/>{opening ? 'Abriendo...' : 'Abrir turno'}</button>}
         <button type="button" className="secondary-button" onClick={onLogout}><LogOut size={18}/>Cerrar sesión</button>
       </div>
@@ -3304,6 +3307,9 @@ export function App() {
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [openGroupId, setOpenGroupId] = useState<ScreenId | null>(() => findParentGroupId(getScreenFromHash()));
   const [notifications, setNotifications] = useState<ShiftNotification[]>([]);
+  const [openingNotice,setOpeningNotice]=useState('');
+  const [noticeError,setNoticeError]=useState('');
+  const pollRevision=useRef(0);
   const [dismissedNotifications, setDismissedNotifications] = useState<string[]>([]);
   const [closingShift, setClosingShift] = useState<ShiftDetail | null>(null);
   const [systemConfirm, setSystemConfirm] = useState<SystemConfirmRequest | null>(null);
@@ -3413,7 +3419,10 @@ export function App() {
         window.sessionStorage.setItem(authUserStorageKey, JSON.stringify(user));
         setCurrentUser(user);
       })
-      .catch(() => {
+      .catch((error: unknown) => {
+        // A temporary transport/5xx failure is not evidence of revoked access.
+        // The server still authorizes every request; only 401 ends this session.
+        if (!(error instanceof ApiRequestError) || error.status !== 401) return;
         if (window.sessionStorage.getItem(authTokenStorageKey) !== token) return;
         window.sessionStorage.removeItem(authTokenStorageKey);
         window.sessionStorage.removeItem(authUserStorageKey);
@@ -3424,14 +3433,19 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    pollRevision.current++;
+    setNotifications([]);
+    setDismissedNotifications([]);
+    setOpeningNotice('');
+    setNoticeError('');
     if (!currentUser) {
-      setNotifications([]);
       return;
     }
     let active = true;
     const loadNotifications = async () => {
+      const revision=pollRevision.current;
       const items = await apiRequest<ShiftNotification[]>('/shifts/notifications');
-      if (active) setNotifications(items);
+      if (active && revision===pollRevision.current) setNotifications(items);
     };
     const stop = startVisiblePolling(loadNotifications, 5000, operationalDataChangedEvent);
     return () => {
@@ -3456,6 +3470,7 @@ export function App() {
   // Cierra la interfaz cuando cualquier llamada detecta que la sesion vencio.
   useEffect(() => {
     const handleExpiredSession = () => {
+      sessionInterruptionNotice = true;
       window.sessionStorage.removeItem(authTokenStorageKey);
       window.sessionStorage.removeItem(authUserStorageKey);
       operationalCache.clear();
@@ -3564,6 +3579,8 @@ export function App() {
   }
 
   function completeLogin(response: LoginResponse) {
+    sessionInterruptionNotice = false;
+    transactionRecovery.retainOwner(response.user.id + ':' + response.user.roleCode);
     window.sessionStorage.setItem(authTokenStorageKey, response.token);
     window.sessionStorage.setItem(authUserStorageKey, JSON.stringify(response.user));
     setCurrentUser(response.user);
@@ -3574,6 +3591,8 @@ export function App() {
   }
 
   function closeSession() {
+    sessionInterruptionNotice = false;
+    transactionRecovery.clear();
     void apiRequest('/auth/logout', { method: 'POST' }).catch(() => undefined);
     window.sessionStorage.removeItem(authTokenStorageKey);
     window.sessionStorage.removeItem(authUserStorageKey);
@@ -3636,8 +3655,45 @@ export function App() {
     await openShiftClosure(notification.shift_id);
   }
 
+  async function acceptSummary(batch: ShiftNotification[]) {
+    const token=window.sessionStorage.getItem(authTokenStorageKey);
+    const keys=batch.map(notificationKey);
+    const unread=batch.filter(item=>item.kind!=='CLOSE_REQUEST').map(item=>item.id);
+    const sameSession=()=>token===window.sessionStorage.getItem(authTokenStorageKey);
+    setNoticeError('');
+    setDismissedNotifications(previous=>[...previous,...keys]);
+    try {
+      while(unread.length){
+        if(!sameSession())return;
+        const ids=unread.slice(0,200);
+        const result=await apiRequest<{acknowledged:number}>('/shifts/notifications/'+ids[0]+'/acknowledge',
+          {method:'POST',body:JSON.stringify({ids})});
+        if(result.acknowledged!==ids.length)throw Error('Incomplete acknowledgement');
+        unread.splice(0,ids.length);
+      }
+    }catch{
+      if(sameSession())setNoticeError('No se pudo confirmar todo el resumen. Revise los avisos pendientes e intente de nuevo.');
+    }finally{
+      if(sameSession()){
+        pollRevision.current++;
+        const read=new Set(batch.filter(n=>n.kind!=='CLOSE_REQUEST'&&!unread.includes(n.id)).map(notificationKey));
+        setNotifications(previous=>previous.filter(n=>!read.has(notificationKey(n))));
+        setDismissedNotifications(previous=>previous.filter(key=>!read.has(key)&&!unread.includes(key)));
+      }
+    }
+  }
+
   async function acknowledgeNotification(notification: ShiftNotification) {
-    await apiRequest(`/shifts/notifications/${notification.id}/acknowledge`, { method: 'POST' });
+    const token=window.sessionStorage.getItem(authTokenStorageKey);
+    try {
+      await apiRequest('/shifts/notifications/'+notification.id+'/acknowledge', {method:'POST'});
+    }catch{
+      if(token===window.sessionStorage.getItem(authTokenStorageKey))setNoticeError('No se pudo confirmar el aviso. Intente de nuevo.');
+      return;
+    }
+    if(token!==window.sessionStorage.getItem(authTokenStorageKey))return;
+    pollRevision.current++;
+    setNoticeError('');
     setNotifications((current) => current.filter((item) => item.id !== notification.id));
   }
 
@@ -3653,6 +3709,7 @@ export function App() {
     return <CashierShiftWaiting
       user={currentUser}
       preparedShift={cashierShiftAccess.prepared}
+      onReceived={()=>setOpeningNotice('Traspaso recibido exitosamente. Tu nuevo turno est\u00e1 activo.')}
       onLogout={closeSession}
       onOpen={async () => {
         if (!cashierShiftAccess.prepared) return;
@@ -3660,6 +3717,7 @@ export function App() {
         const nextAccess = { loaded: true, active: opened, prepared: null };
         cashierShiftAccessRef.current = nextAccess;
         setCashierShiftAccess(nextAccess);
+        setOpeningNotice('Turno iniciado correctamente.');
         announceOperationalDataChange();
         const target = navItems.find((item) => item.id === getDefaultScreen(currentUser));
         window.location.hash = target?.route ?? '/transacciones';
@@ -3796,6 +3854,7 @@ export function App() {
           </div>
         </header>
 
+        <div className="session-warning-global"><SessionExpiryNotice /></div>
         {/* Renderiza el contenido especializado o CRUD de cada pantalla. */}
         <div
           onClick={() => {
@@ -3808,14 +3867,18 @@ export function App() {
         </div>
       </section>
     </main>
+    {openingNotice && !visibleNotification && <div className="shift-opening-feedback" role="status">
+      <CheckCircle2 size={20}/><span>{openingNotice}</span>
+      <button type="button" className="primary-button" onClick={()=>setOpeningNotice('')}>Aceptar</button>
+    </div>}
+    {noticeError && <div role="alert" className="shift-opening-feedback shift-opening-feedback--error">
+      {noticeError}<button type="button" className="icon-button" aria-label="Cerrar aviso de error" onClick={()=>setNoticeError('')}><X size={18}/></button>
+    </div>}
     {adminBatch.length > 0 && <NotificationSummary
       key={notificationCategory(adminBatch[0])}
       title={notificationCategory(adminBatch[0])}
       items={adminBatch}
-      onAccept={async () => {
-        for (const notification of adminBatch) if (notification.kind !== 'CLOSE_REQUEST') await acknowledgeNotification(notification);
-        setDismissedNotifications(current=>[...current,...adminBatch.map(notificationKey)]);
-      }}
+      onAccept={()=>acceptSummary(adminBatch)}
       onReview={async (notification) => {
         setDismissedNotifications(current=>[...current,...adminBatch.map(notificationKey)]);
         await acceptCloseRequest(notification);
@@ -4043,9 +4106,13 @@ function ShiftClosureModal({
   }
 
   async function closeShift() {
+    if (saving) return;
     setSaving(true);
     setError('');
     try {
+      if (Math.abs(Number(differenceNio.toFixed(2))) > 0 && !await requestSystemConfirm(
+        'Queda una diferencia de efectivo de ' + formatCashCountMoney(differenceNio,'NIO') + ' sin registrar. Puede volver para revisar y registrar la diferencia, o cerrar conservando el faltante o sobrante.',
+        {title:'Diferencia sin registrar',confirmLabel:'Cerrar sin registrar',tone:'danger'})) return;
       // Envía arqueo, cambio, saldos y cierre en una única transacción del servidor.
       await apiRequest(`/shifts/${shift.database_id}/close`, {
         method: 'POST',
@@ -4395,6 +4462,7 @@ function LoginScreen({ onLogin }: { onLogin: (response: LoginResponse) => void }
           cancel={() => { setMfaChallenge(null); setError(''); }}
         /> : <><div className="login-heading">
           <h1 id="login-title">Iniciar sesión</h1>
+          {sessionInterruptionNotice && <p role="status">La sesión terminó. Ingrese nuevamente sin recargar ni cerrar esta pestaña. Si tenía un registro nuevo de transacciones, podrá recuperarlo al pulsar Agregar en Transacciones con el mismo usuario y turno.</p>}
         </div>
 
         <form className="login-form" onSubmit={submitLogin} ref={loginRef}>
@@ -4573,7 +4641,7 @@ function ScreenContent({
   const processForm = processForms[screen];
 
   if (screen === 'dashboard') {
-    return <AdminDashboard request={apiRequest} />;
+    return <AdminDashboard request={apiRequest} renderPendings={day => <PendingScreen currentUser={currentUser} dashboardDay={day} />} />;
   }
 
   if (screen === 'role-permissions') {
@@ -5280,6 +5348,14 @@ function TransfersScreen({ currentUser }: { currentUser: AuthUser }) {
   const [error, setError] = useState('');
   const [periodFilter, setPeriodFilter] = useState<PeriodFilter>(emptyPeriodFilter);
 
+  async function transferConfirmed() {
+    setModal(null);
+    setVoidRow(null);
+    announceOperationalDataChange();
+    try { await reload(); }
+    catch { setError('Transferencia confirmada. No se pudo actualizar la lista. Actualice la pantalla sin repetir la operación.'); }
+  }
+
   async function reload() {
     const [loadedRows, loadedContext] = await Promise.all([
       apiRequest<TransferApiRow[]>('/transfers'), apiRequest<TransferContext>('/transfers/context'),
@@ -5389,8 +5465,8 @@ function TransfersScreen({ currentUser }: { currentUser: AuthUser }) {
         </tr>)}</tbody></table></div>
       <div className="pagination-bar"><span>Mostrando {pageRows.length} de {filtered.length} registros</span><div className="action-row"><label className="page-size-control page-size-control--pagination">Registros<select name="transfer-page-size" value={pageSize} onChange={(event) => setPageSize(Number(event.target.value))}>{[10,20,30,50].map((size)=><option key={size}>{size}</option>)}</select></label><button className="icon-button" type="button" disabled={page===1} onClick={()=>setPage(1)}><ChevronsLeft size={17}/></button><button className="icon-button" type="button" disabled={page===1} onClick={()=>setPage((value)=>Math.max(1,value-1))}><ChevronLeft size={17}/></button><span>Pagina {page} de {pages}</span><button className="icon-button" type="button" disabled={page===pages} onClick={()=>setPage((value)=>Math.min(pages,value+1))}><ChevronRight size={17}/></button><button className="icon-button" type="button" disabled={page===pages} onClick={()=>setPage(pages)}><ChevronsRight size={17}/></button></div></div>
     </article>
-    {modal && <TransferModal mode={modal.mode} row={modal.row} context={context} isBoss={isBoss} onClose={()=>setModal(null)} onSaved={async()=>{await reload();setModal(null);announceOperationalDataChange()}} onEdit={modal.mode==='view'?()=>setModal({mode:'edit',row:modal.row}):undefined}/>}
-    {voidRow && <TransferCancellationModal key={voidRow.database_id} row={voidRow} onClose={()=>setVoidRow(null)} onSaved={async()=>{await reload();setVoidRow(null);announceOperationalDataChange()}}/>} </section>
+    {modal && <TransferModal key={modal.mode} mode={modal.mode} row={modal.row} context={context} isBoss={isBoss} onClose={()=>setModal(null)} onSaved={transferConfirmed} onEdit={modal.mode==='view'?()=>setModal({mode:'edit',row:modal.row}):undefined}/>}
+    {voidRow && <TransferCancellationModal key={voidRow.database_id} row={voidRow} onClose={()=>setVoidRow(null)} onSaved={transferConfirmed}/>} </section>
   );
 }
 
@@ -5513,7 +5589,42 @@ function formatTransferDate(value: string) {
   return <><span>{new Intl.DateTimeFormat('es-NI',{day:'2-digit',month:'2-digit',year:'numeric'}).format(date)}</span><small>{String(displayHour).padStart(2, '0')}:{String(date.getMinutes()).padStart(2, '0')} {period}</small></>;
 }
 
+function useTransferConfirmation(onClose:()=>void) {
+  const pending=useRef<{token:string;path:string;body:string} | null>(null);
+  const [uncertain,setUncertain]=useState(false);
+  async function send(path:string,method:string,payload:object,id?:string,voiding=false) {
+    const token=window.sessionStorage.getItem(authTokenStorageKey);
+    if(!token)throw new Error('Inicie sesión para guardar.');
+    const previous=pending.current;
+    if(previous && (previous.token!==token || previous.path!==path))
+      throw new Error('La sesión o el registro cambió. Revise la transferencia antes de volver a operar.');
+    const attempt=previous??{token,path,body:JSON.stringify(payload)};
+    pending.current=attempt;
+    try {
+      const result=await apiRequest<{database_id?:string;ok?:boolean}>(path,{method,body:attempt.body});
+      if(voiding ? result?.ok!==true : !result?.database_id || (id && result.database_id!==id))
+        throw new Error('Respuesta incompleta.');
+      pending.current=null;
+      setUncertain(false);
+    } catch(error) {
+      if(!previous && error instanceof ApiRequestError && [400,401,403,404,409,413,422,429].includes(error.status??0)){
+        pending.current=null;
+        throw error;
+      }
+      setUncertain(true);
+      const detail=error instanceof ApiRequestError ? error.message : 'Sin confirmación de la transferencia (RED-CON-002).';
+      throw new Error(detail+' Revise el registro o reintente con los mismos datos.');
+    }
+  }
+  async function close(){
+    if(pending.current && !await requestSystemConfirm('Al cerrar perderá la referencia para reintentar. Revise las transferencias antes de registrar otra vez.',{title:'Transferencia sin confirmar',confirmLabel:'Cerrar y revisar'}))return;
+    onClose();
+  }
+  return {send,uncertain,close};
+}
+
 function TransferCancellationModal({row,onClose,onSaved}:{row:TransferApiRow;onClose:()=>void;onSaved:()=>Promise<void>}) {
+  const confirmation=useTransferConfirmation(onClose);
   const [requestId]=useState(createFinancialRequestId);
   const [reason,setReason]=useState('');
   const [saving,setSaving]=useState(false);
@@ -5523,23 +5634,37 @@ function TransferCancellationModal({row,onClose,onSaved}:{row:TransferApiRow;onC
     event.preventDefault();if(submitting.current)return;
     submitting.current=true;setSaving(true);setError('');
     try{
-      await apiRequest(`/transfers/${row.database_id}/void`,{method:'POST',body:JSON.stringify({requestId,reason:reason.trim(),expectedVersion:requireEditVersion(row.edit_version)})});
+      await confirmation.send(`/transfers/${row.database_id}/void`,'POST',{requestId,reason:reason.trim(),expectedVersion:requireEditVersion(row.edit_version)},row.database_id,true);
       await onSaved();
     }catch(cause){setError(cause instanceof Error?cause.message:'No fue posible anular la transferencia.');}
     finally{submitting.current=false;setSaving(false);}
   }
   return <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Anular transferencia"><form className="modal-panel transfer-cancellation-modal" onSubmit={submit}>
-    <div className="modal-header"><div><p>{row.id} · {row.cajero}</p><h2>Anular transferencia</h2></div><strong className="modal-context-amount">{formatCashCountMoney(Number(row.monto),row.moneda)}</strong><button className="icon-button close-button" type="button" aria-label="Cerrar" disabled={saving} onClick={onClose}><X size={18}/></button></div>
-    <div className="transfer-form-grid"><div className="form-field transfer-form-description"><label htmlFor="transfer-cancellation-reason">Motivo de anulacion</label><textarea id="transfer-cancellation-reason" value={reason} onChange={event=>setReason(event.target.value)} required minLength={3} maxLength={500} disabled={saving}/></div></div>
+    <div className="modal-header"><div><p>{row.id} · {row.cajero}</p><h2>Anular transferencia</h2></div><strong className="modal-context-amount">{formatCashCountMoney(Number(row.monto),row.moneda)}</strong><button className="icon-button close-button" type="button" aria-label="Cerrar" disabled={saving} onClick={()=>void confirmation.close()}><X size={18}/></button></div>
+    <div className="transfer-form-grid"><div className="form-field transfer-form-description"><label htmlFor="transfer-cancellation-reason">Motivo de anulacion</label><textarea id="transfer-cancellation-reason" value={reason} onChange={event=>setReason(event.target.value)} required minLength={3} maxLength={500} disabled={saving||confirmation.uncertain}/></div></div>
     {error&&<p className="login-error" role="alert">{error}</p>}
-    <div className="modal-actions"><button className="secondary-button" type="button" disabled={saving} onClick={onClose}><X size={17}/>Cancelar</button><button className="secondary-button danger-button" type="submit" disabled={saving||reason.trim().length<3}><Ban size={17}/>{saving?'Anulando...':'Anular transferencia'}</button></div>
+    <div className="modal-actions"><button className="secondary-button" type="button" disabled={saving} onClick={()=>void confirmation.close()}><X size={17}/>Cancelar</button><button className="secondary-button danger-button" type="submit" disabled={saving||reason.trim().length<3}><Ban size={17}/>{saving?'Anulando...':'Anular transferencia'}</button></div>
   </form></div>;
 }
 
 function TransferModal({ mode, row, context, isBoss, onClose, onSaved, onEdit }: { mode: ModalMode; row?: TransferApiRow; context: TransferContext; isBoss:boolean; onClose:()=>void; onSaved:()=>Promise<void>; onEdit?:()=>void }) {
-  const [requestId]=useState(createFinancialRequestId);
+  const confirmation=useTransferConfirmation(onClose);
+  const [requestId,setRequestId]=useState(createFinancialRequestId);
+  const enabled=persistentBatches&&(mode==='create'||mode==='edit');
+  const editBaseline=useRef('');
+  async function transferCommand<T>(command:object){
+    return apiRequest<T>(row?'/transfers/edit-draft':'/transfers/draft',{method:'POST',body:JSON.stringify(row?
+      {id:row.database_id,version:requireEditVersion(row.edit_version),command}:command)});
+  }
+  const writer=useRef<DraftWriter|null>(null);
+  const [status,setStatus]=useState('');
+  const [ready,setReady]=useState(!enabled);
+  type TransferDraft={type:'EFECTIVO'|'DIGITAL';direction:'INGRESO'|'EGRESO';currency:CashCurrency;accountId:string;amount:string;description:string;piles:Record<string,CashPileDraft>};
+  type Remote={status:'review'|'empty';requestId:string;revision:string;draft:TransferDraft};
+  const [offer,setOffer]=useState<Remote>();
   const submitting=useRef(false);
-  const readOnly = mode === 'view';
+  const [saving,setSaving]=useState(false);
+  const readOnly = !ready||mode === 'view'||saving||confirmation.uncertain;
   const [shiftId,setShiftId]=useState(row?.id_turno ?? context.shifts[0]?.id ?? '');
   const [type,setType]=useState<'EFECTIVO'|'DIGITAL'>(row?.tipo === 'CUENTA_BANCARIA' ? 'DIGITAL' : 'EFECTIVO');
   const [direction,setDirection]=useState<'INGRESO'|'EGRESO'>(row ? (row.direccion === 'ENTRA' ? 'INGRESO' : 'EGRESO') : 'INGRESO');
@@ -5550,7 +5675,7 @@ function TransferModal({ mode, row, context, isBoss, onClose, onSaved, onEdit }:
   const [piles,setPiles]=useState<Record<string,CashPileDraft>>(()=>{
     const next:Record<string,CashPileDraft>={}; for(const line of row?.cashLines ?? []) { const d=cashDenominations[row?.moneda ?? 'NIO'].find((item)=>item.value===Number(line.denomination)); if(d) next[d.id]={groups:String(line.piles25||''),loose:String(line.loose||'')}; } return next;
   });
-  const [saving,setSaving]=useState(false); const [error,setError]=useState('');
+  const [error,setError]=useState('');
   const [availableCashCounts,setAvailableCashCounts]=useState<Partial<Record<CashCurrency,ShiftCashCount>>>();
   const selectedShift=context.shifts.find((item)=>item.id===shiftId);
   const accounts=context.accounts.filter((item)=>item.currency===currency && (!item.branch_id || item.branch_id===selectedShift?.branch_id));
@@ -5563,8 +5688,66 @@ function TransferModal({ mode, row, context, isBoss, onClose, onSaved, onEdit }:
       .then((shift)=>setAvailableCashCounts(shift?.cashCounts.ACTUAL))
       .catch(()=>setAvailableCashCounts(undefined));
   },[isBoss]);
+  function activateDraft(remote:Remote){
+    const id=remote.status==='review'?remote.requestId:createFinancialRequestId();
+    const token=sessionStorage.getItem(authTokenStorageKey);
+    setRequestId(id);
+    writer.current=new DraftWriter(remote.revision??null,async(action,revision,draft)=>{
+      if(!token||token!==sessionStorage.getItem(authTokenStorageKey))throw Error();
+      return transferCommand({action,input:{shiftId,requestId:id,revision,draft}});
+    },setStatus);
+    const data=remote.draft;
+    if(data){
+      setType(data.type);setDirection(data.direction);setCurrency(data.currency);
+      setAccountId(data.accountId);setAmount(data.amount);setDescription(data.description);setPiles(data.piles);
+      writer.current.seed(data);
+    }
+    setOffer(undefined);setReady(true);
+  }
+  useEffect(()=>{
+    if(!enabled||!shiftId)return;
+    let active=true;
+    const token=sessionStorage.getItem(authTokenStorageKey);
+    void transferCommand<Remote>({action:'load',shiftId}).then(remote=>{
+      if(!active||token!==sessionStorage.getItem(authTokenStorageKey))return;
+      if(remote.status==='review')setOffer(remote);
+      else if(remote.status==='empty')activateDraft(remote);
+      else throw Error();
+    }).catch(()=>{if(active)setError('No se pudo consultar el borrador. Cierre y vuelva a intentar.');});
+    return ()=>{active=false;writer.current?.stop();writer.current=null;};
+  },[enabled,shiftId]);
+  useEffect(()=>{
+    if(ready&&row&&!status){
+      const json=JSON.stringify({type,direction,currency,accountId,amount,description,piles});
+      editBaseline.current ||= json;
+      if(editBaseline.current===json)return;
+    }
+    if(ready&&writer.current&&(row||status||description||accountId||Number(amount)||Object.keys(piles).length||currency!=='NIO'||type==='DIGITAL'||direction!==(isBoss?'INGRESO':'EGRESO')))
+      writer.current.change({type,direction,currency,accountId,amount,description,piles});
+  },[ready,row,status,description,accountId,amount,piles,currency,type,direction,isBoss]);
+  async function switchShift(next:string){
+    if(!enabled){setShiftId(next);return;}
+    setSaving(true);
+    try{
+      if(status)await writer.current?.flush();
+      setReady(false);setOffer(undefined);setStatus('');setError('');
+      setAmount('');setType('EFECTIVO');setDirection('INGRESO');setCurrency('NIO');
+      setAccountId('');setDescription('');setPiles({});setShiftId(next);
+    }catch{setError('No se confirmó el borrador del turno actual.');}
+    finally{setSaving(false);}
+  }
+  async function closeDraft(){
+    if(!writer.current||!status||confirmation.uncertain)return confirmation.close();
+    if(!await requestSystemConfirm('¿Descartar el borrador de esta transferencia?',{title:'Descartar borrador',confirmLabel:'Descartar'}))return;
+    setSaving(true);
+    try{await writer.current.discard();onClose();}
+    catch{setError('No se confirmó el descarte. Revise el borrador al volver a entrar.');
+      if(await requestSystemConfirm('Podría conservarse otra versión en el servidor. ¿Cerrar sin confirmar el descarte?',{confirmLabel:'Cerrar'}))onClose();}
+    finally{setSaving(false);}
+  }
   function updatePile(id:string,field:'groups'|'loose',value:string){if(readOnly)return;setPiles((current)=>({...current,[id]:{...current[id],[field]:value.replace(/\D/g,'')}}));}
   function handleAmountKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if(readOnly)return;
     const nextValue = getAccountingMoneyKeyValue(event, amount);
     if (nextValue === undefined) return;
     event.preventDefault();
@@ -5574,18 +5757,22 @@ function TransferModal({ mode, row, context, isBoss, onClose, onSaved, onEdit }:
     }
   }
   async function save(event:FormEvent){
-    event.preventDefault();if(submitting.current)return;submitting.current=true;setSaving(true);setError('');
+    event.preventDefault();if(!ready||submitting.current)return;submitting.current=true;setSaving(true);setError('');
     try{
+      if(!confirmation.uncertain){
+        if(type==='DIGITAL'&&!accounts.some(account=>account.id===accountId))throw Error('Seleccione una cuenta vigente.');
+        await writer.current?.flush();
+      }
       const payload={requestId,expectedVersion:row?requireEditVersion(row.edit_version):undefined,shiftId,type,direction,currency,accountId:type==='DIGITAL'?accountId:null,
         amount:type==='EFECTIVO'?cashTotal:parseMoneyValue(amount),description,
         cashLines:type==='EFECTIVO'?cashDenominations[currency].map(item=>({denomination:item.value,piles25:Number(piles[item.id]?.groups)||0,loose:Number(piles[item.id]?.loose)||0})):[]};
-      await apiRequest(row?`/transfers/${row.database_id}`:'/transfers',{method:row?'PUT':'POST',body:JSON.stringify(payload)});
-      await onSaved();
+      await confirmation.send(row?`/transfers/${row.database_id}`:'/transfers',row?'PUT':'POST',payload,row?.database_id);
+      writer.current?.stop();await onSaved();
     }catch(saveError){setError(saveError instanceof Error?saveError.message:'No fue posible guardar.');}
     finally{submitting.current=false;setSaving(false);}
   }
-  return <div className="modal-backdrop"><form className="modal-panel transfer-modal" onSubmit={save}><div className="modal-header"><div><p>{row?.id||'Nuevo registro'}</p><h2>{mode==='view'?'Detalle de transferencia':mode==='edit'?'Editar transferencia':'Registro de transferencia'}</h2></div><strong className="modal-context-amount">{formatCashCountMoney(type==='EFECTIVO'?cashTotal:parseMoneyValue(amount),currency)}</strong><button type="button" className="icon-button icon-button--danger" onClick={onClose}><X size={19}/></button></div>
-    <div className="transfer-form-grid"><label className="form-field">ID<input readOnly value={row?.id ?? 'Automatico'}/></label>{isBoss&&<label className="form-field transfer-form-shift">Turno<select disabled={readOnly||mode!=='create'} value={shiftId} onChange={(event)=>setShiftId(event.target.value)}>{context.shifts.map((shift)=><option key={shift.id} value={shift.id}>{shift.code} · {shift.cashier} · {shift.branch}</option>)}</select></label>}
+  return <div className="modal-backdrop"><form className="modal-panel transfer-modal" onSubmit={save}><div className="modal-header"><div><p>{row?.id||'Nuevo registro'}</p><h2>{mode==='view'?'Detalle de transferencia':mode==='edit'?'Editar transferencia':'Registro de transferencia'}</h2></div><strong className="modal-context-amount">{formatCashCountMoney(type==='EFECTIVO'?cashTotal:parseMoneyValue(amount),currency)}</strong><button type="button" className="icon-button icon-button--danger" disabled={saving} onClick={()=>void closeDraft()}><X size={19}/></button></div>
+    <div className="transfer-form-grid"><label className="form-field">ID<input readOnly value={row?.id ?? 'Automatico'}/></label>{isBoss&&<label className="form-field transfer-form-shift">Turno<select disabled={saving||confirmation.uncertain||mode!=='create'} value={shiftId} onChange={(event)=>void switchShift(event.target.value)}>{context.shifts.map((shift)=><option key={shift.id} value={shift.id}>{shift.code} · {shift.cashier} · {shift.branch}</option>)}</select></label>}
       <fieldset className="transfer-segment"><legend>Tipo</legend><button type="button" disabled={readOnly||!isBoss} className={type==='EFECTIVO'?'active':''} onClick={()=>setType('EFECTIVO')}><Banknote size={16}/>Efectivo</button><button type="button" disabled={readOnly||!isBoss} className={type==='DIGITAL'?'active':''} onClick={()=>setType('DIGITAL')}><Landmark size={16}/>Digital</button></fieldset>
       <fieldset className="transfer-segment"><legend>Direccion</legend><button type="button" disabled={readOnly||!isBoss} className={direction==='INGRESO'?'active':''} onClick={()=>setDirection('INGRESO')}>Ingreso</button><button type="button" disabled={readOnly||!isBoss} className={direction==='EGRESO'?'active':''} onClick={()=>setDirection('EGRESO')}>Egreso</button></fieldset>
       <fieldset className="transfer-segment"><legend>Moneda</legend><button type="button" disabled={readOnly} className={currency==='NIO'?'active nio':''} onClick={()=>{setCurrency('NIO');setPiles({});setAccountId('')}}>C$</button><button type="button" disabled={readOnly} className={currency==='USD'?'active usd':''} onClick={()=>{setCurrency('USD');setPiles({});setAccountId('')}}>$</button></fieldset>
@@ -5594,7 +5781,9 @@ function TransferModal({ mode, row, context, isBoss, onClose, onSaved, onEdit }:
       <label className="form-field transfer-form-description">Descripcion<input readOnly={readOnly} value={description} onChange={(event)=>setDescription(event.target.value)}/></label>
     </div>
     {type==='EFECTIVO'&&<div className="transfer-cash"><TransactionCashCountTable currency={currency} denominations={cashDenominations[currency]} focusScope="transfer-cash" pileDrafts={piles} availablePileDrafts={!isBoss&&direction==='EGRESO'?cashDraftFromShiftCounts(availableCashCounts):undefined} conversionRate={parseExchangeRate(readExchangeRate().buy)} readOnly={readOnly} showConvertedTotal={false} onPileFieldChange={updatePile}/></div>}
-    {error&&<p className="login-error" role="alert">{error}</p>}<div className="modal-actions"><button type="button" className="secondary-button danger-button" onClick={onClose}><X size={17}/>Cancelar</button>{onEdit&&<button type="button" className="secondary-button" onClick={onEdit}><Edit3 size={17}/>Editar</button>}{!readOnly&&<button type="submit" className="primary-button" disabled={saving||!shiftId||!parseMoneyValue(amount)}><Save size={17}/>{saving?'Guardando...':'Guardar'}</button>}</div>
+    {offer&&<div role="status">Hay una transferencia pendiente de revisión en este turno. Verifique los datos antes de guardar. <button type="button" className="secondary-button" onClick={()=>activateDraft(offer)}>Recuperar</button></div>}
+    {status&&<small role="status">{status}</small>}
+    {error&&<p className="login-error" role="alert">{error}</p>}<div className="modal-actions"><button type="button" className="secondary-button danger-button" disabled={saving} onClick={()=>void closeDraft()}><X size={17}/>Cancelar</button>{onEdit&&<button type="button" className="secondary-button" onClick={onEdit}><Edit3 size={17}/>Editar</button>}{mode!=='view'&&<button type="submit" className="primary-button" disabled={!ready||saving||!shiftId||!parseMoneyValue(amount)}><Save size={17}/>{saving?'Guardando...':'Guardar'}</button>}</div>
   </form></div>;
 }
 
@@ -5787,14 +5976,113 @@ function DirectoryLookup({ onClose }: { onClose:()=>void }) {
   return <section className="directory-lookup" style={{left:position.x,top:position.y}} role="dialog" aria-label="Directorio de destinatarios"><header onPointerDown={startDrag} onPointerMove={moveDrag} onPointerUp={()=>{drag.current=null}}><div><BookUser size={18}/><strong>Directorio</strong></div><button type="button" className="icon-button icon-button--danger" onClick={onClose}><X size={16}/></button></header><label className="search-box"><Search size={16}/><input autoFocus value={query} onChange={(event)=>setQuery(event.target.value)} placeholder="Nombre, cuenta, cedula o referencia"/></label>{error&&<p className="login-error">{error}</p>}<div className="directory-lookup__table"><table><thead><tr><th>Nombre</th><th>Tipo</th><th>Numero</th><th>Cedula / Ref.</th></tr></thead><tbody>{matches.map((row)=><tr key={row.database_id}><td><strong>{row.name}</strong></td><td className="directory-identifiers-cell directory-identifiers-cell--lookup" colSpan={2}><div className="directory-identifier-list">{row.identifiers.length ? row.identifiers.map((item,index)=><div className="directory-identifier-row directory-identifier-row--lookup" key={`${item.type}-${item.number}-${index}`}><span>{item.institution ? `${item.institution} · `:''}{item.type}</span><CopyOnDoubleClick className="directory-number" text={directoryClipboardNumber(item.number)} label="Copiar número sin guiones">{item.number}{item.currency ? ` · ${item.currency}`:''}</CopyOnDoubleClick></div>) : <span>---</span>}</div></td><td className="directory-lines">{row.identities.map((item,index)=><span key={`i-${index}`}><CopyOnDoubleClick text={directoryClipboardNumber(item.number, true)} label="Copiar cédula sin guiones">{item.number}</CopyOnDoubleClick>{item.holder?.trim()&&<small className="directory-lookup__identity-holder">{item.holder.trim()}</small>}</span>)}{row.references.map((item,index)=><span key={`r-${index}`}>Ref. {item}</span>)}</td></tr>)}{!matches.length&&<tr><td colSpan={4} className="empty-table-cell">Sin coincidencias.</td></tr>}</tbody></table></div><footer>Mostrando {matches.length} de {rows.filter((row)=>row.status==='ACTIVO').length}</footer></section>;
 }
 
-function PendingScreen({ currentUser }: { currentUser: AuthUser }) {
+type PaymentDigital={entity:string;movementCode:string;digitalAmount:string};
+type PaymentCash={cashView:'received'|'change';exchangeRate:ExchangeRate;specialExchangeRateEnabled:boolean;changeExchangeRateType:string}
+  & Record<typeof countsKeys[number],Record<string,CashPileDraft>>;
+type PaymentData={cash?:PaymentCash;digital?:PaymentDigital};
+type PaymentTarget={id:string;balance:string;currency:string;type:string};
+function paymentTarget(row:PendingApiRow):PaymentTarget{
+  return {id:row.database_id,balance:String(row.saldo_pendiente),currency:row.moneda,type:row.tipo};
+}
+
+function usePaymentDraft(){
+  const session=useRef<{writer:DraftWriter;version:string;requestId:string;data:PaymentData;attempt?:string;token:string|null}|null>(null);
+  const generation=useRef(0);
+  const [status,setStatus]=useState('');
+  useEffect(()=>()=>{generation.current++;session.current?.writer.stop();},[]);
+  async function open(method:'INDIVIDUAL'|'EFECTIVO'|'DIGITAL'|'MIXTO',rows:PaymentTarget[]){
+    const seq=++generation.current;
+    session.current?.writer.stop();session.current=null;setStatus('');
+    if(!persistentBatches)return {requestId:createFinancialRequestId(),digital:undefined};
+    const token=sessionStorage.getItem(authTokenStorageKey);
+    const valid=()=>token&&seq===generation.current&&token===sessionStorage.getItem(authTokenStorageKey);
+    const selection={method,rows};
+    const call=<T,>(action:string,input?:object)=>apiRequest<T>('/transactions/payment-draft',{method:'POST',body:JSON.stringify({selection,action,input})});
+    const remote=await call<{status:string;version:string;shiftId:string;requestId:string;revision:string;draft:PaymentData}>('load');
+    if(!valid())return;
+    const {version,shiftId}=remote;
+    if(!['empty','review'].includes(remote.status)||!version||!shiftId)throw Error('No se pudo comprobar la liquidación.');
+    if(remote.status==='review'&&(!await requestSystemConfirm('Hay una liquidación sin terminar. Revise saldos, tasas y efectivo antes de confirmar.',{title:'Borrador de liquidación',confirmLabel:'Recuperar',cancelLabel:'Volver'})||!valid()))return;
+    const requestId=remote.requestId??createFinancialRequestId();
+    const writer=new DraftWriter(remote.revision??null,async(action,revision,draft)=>{
+      if(!valid())throw Error();
+      return call(action,{requestId,shiftId,version,revision,draft});
+    },setStatus);
+    const data=remote.draft??{};
+    session.current={writer,requestId,version,data,token};
+    if(remote.draft)writer.seed(remote.draft);
+    return {requestId,digital:data.digital};
+  }
+  function digital(next:PaymentDigital){
+    const current=session.current;
+    if(!current||current.attempt)return;
+    const {entity,movementCode,digitalAmount}=next;
+    if(current.data.digital&&current.data.digital.digitalAmount!==digitalAmount)delete current.data.cash;
+    current.data.digital={entity,movementCode,digitalAmount};
+    current.writer.change(current.data);
+  }
+  function cashProps(row:CrudRow){
+    const cash=session.current?.data.cash;
+    const recoveryState:TransactionRecoveryState|undefined=cash?{
+      drafts:[{...row,changeExchangeRateType:cash.changeExchangeRateType,...Object.fromEntries(countsKeys.map(k=>[k,JSON.stringify(cash[k])]))}],
+      activeTabIndex:0,cashView:cash.cashView,selectedSettlementPendingIds:[],
+      specialExchangeRateEnabled:cash.specialExchangeRateEnabled,exchangeRate:cash.exchangeRate,
+    }:undefined;
+    return {recoveryState,draftStatus:status,onRecoveryState:(state:TransactionRecoveryState)=>{
+      const current=session.current;
+      if(!current||current.attempt)return;
+      const first=state.drafts[0];
+      if(!first)return;
+      const counts=Object.fromEntries(countsKeys.map(k=>[k,readTransactionCashCount(first[k])]));
+      if(!current.data.cash&&!state.specialExchangeRateEnabled&&!Object.values(counts).some(v=>Object.keys(v).length))return;
+      current.data.cash={...counts,cashView:state.cashView,exchangeRate:state.exchangeRate,
+        specialExchangeRateEnabled:state.specialExchangeRateEnabled,changeExchangeRateType:first.changeExchangeRateType} as PaymentCash;
+      current.writer.change(current.data);
+    }};
+  }
+  async function cancel(close:()=>void){
+    const current=session.current;
+    if(current&&(status||current.attempt)){
+      if(!await requestSystemConfirm(current.attempt?'El pago podría haberse registrado. Revise la lista antes de repetirlo.':'¿Descartar esta liquidación sin registrar el pago?',{confirmLabel:current.attempt?'Cerrar y revisar':'Descartar'}))return;
+      if(!current.attempt)try{await current.writer.discard();}catch{
+        if(!await requestSystemConfirm('No se confirmó el descarte. Podría quedar una versión guardada. ¿Cerrar de todos modos?',{confirmLabel:'Cerrar'}))return;
+      }
+    }
+    current?.writer.stop();session.current=null;generation.current++;close();
+  }
+  async function send(path:string,init:{method:string;body:string}){
+    if(!persistentBatches)return apiRequest(path,init);
+    const current=session.current;
+    const input=JSON.parse(init.body);
+    if(!current||current.requestId!==input.requestId||current.token!==sessionStorage.getItem(authTokenStorageKey))throw Error('Vuelva a abrir la liquidación.');
+    const body=JSON.stringify({...input,paymentVersion:current.version});
+    const retry=!!current.attempt;
+    if(retry&&current.attempt!==body)throw Error('La respuesta anterior es incierta. Revise el pago antes de cambiar los datos.');
+    if(!retry)await current.writer.flush();
+    if(current!==session.current||current.token!==sessionStorage.getItem(authTokenStorageKey))throw Error('La sesión cambió.');
+    current.attempt=body;
+    try{
+      const result=await apiRequest<{estado:string;id?:string;ids?:string[];paymentId?:string;paymentIds?:string[]}>(path,{...init,body});
+      const complete=input.pendingIds?result?.ids?.length===input.pendingIds.length&&input.pendingIds.every((id:string)=>result.ids?.includes(id))&&result.paymentIds?.length:
+        result?.id&&path.endsWith('/'+result.id+'/pay')&&result.paymentId;
+      if(result?.estado!=='PAGADO'||!complete)throw Error('Confirmación incompleta. Revise el pago antes de reintentar.');
+      current.writer.stop();session.current=null;
+    }catch(error){
+      if(!retry&&error instanceof ApiRequestError&&[400,401,403,404,409,413,422,429].includes(error.status??0))current.attempt=undefined;
+      throw error;
+    }
+  }
+  return {open,digital,cashProps,send,cancel,status};
+}
+
+function PendingScreen({ currentUser, dashboardDay }: { currentUser: AuthUser; dashboardDay?: string }) {
   const [currencyFilter,setCurrencyFilter]=useState<CurrencySelection>(null);
   const [submissionLocked,setSubmissionLocked]=useState(false);
+  const paymentDraft=usePaymentDraft();
   const paymentSubmitting=useRef(false);
-  const [rows, setRows] = useState<PendingApiRow[]>([]);
   const [query, setQuery] = useState('');
   const [filters, setFilters] = useState<Record<string, string>>({});
-  const [showPaid, setShowPaid] = useState(true);
+  const [showPaid, setShowPaid] = useState(!dashboardDay);
   const [pageSize, setPageSize] = useState(10);
   const [page, setPage] = useState(1);
   const [sortKey, setSortKey] = useState<keyof PendingApiRow>('fecha_creacion');
@@ -5838,26 +6126,56 @@ function PendingScreen({ currentUser }: { currentUser: AuthUser }) {
     { key: 'monto_original' as const, label: 'MONTO' },
     { key: 'estado' as const, label: 'ESTADO' },
     { key: 'cajero' as const, label: isBoss ? 'CAJERO / SUCURSAL' : 'CAJERO' },
-  ], [isBoss]);
+  ].filter(column => !dashboardDay || !['id', 'movimiento', 'estado'].includes(column.key)), [isBoss, dashboardDay]);
 
-  useEffect(() => {
-    let cancelled = false;
-    setRows([]);
-    apiRequest<PendingApiRow[]>('/transactions/pending')
-      .then((databaseRows) => {
-        if (!cancelled) {
-          setRows(databaseRows);
-        }
-      })
-      .catch((loadError) => {
-        if (!cancelled) {
-          setError(loadError instanceof Error ? loadError.message : 'No fue posible cargar los pendientes.');
-        }
-      });
-    return () => {
-      cancelled = true;
+  type PendingPage = { rows: PendingApiRow[]; total:number; summary: Record<PendingApiRow['tipo'],Record<CashCurrency|'count',number>> };
+  const [result,setResult]=useState<{key:string; data:PendingPage|PendingApiRow[]}>();
+  const [listError,setListError]=useState('');
+  const params=new URLSearchParams({limit:String(pageSize),offset:String((page-1)*pageSize),
+    paid:String(showPaid),sort:sortKey,direction:sortDirection});
+  if(query.trim())params.set('search',query.trim());
+  if(currencyFilter)params.set('currency',currencyFilter);
+  if(dashboardDay)params.set('day',dashboardDay);
+  for(const [key,value] of Object.entries({...filters,...(isBoss?periodFilter:{})})){
+    if(value)params.set(key,value);
+  }
+  const path='/transactions/pending?'+params.toString();
+  const listKey=currentUser.id+'|'+path;
+  const typingFilter=Boolean(query.trim()||Object.values(filters).some(value=>value.trim()));
+  const data=result?.key===listKey?result.data:undefined;
+  const serverPage=Array.isArray(data)?undefined:data;
+  const rows=useMemo(()=>Array.isArray(data)?data:[],[data]);
+  const flight=useRef<AbortController|null>(null);
+  const activeKey=useRef(listKey);
+  async function reloadPending(force=false){
+    if(activeKey.current!==listKey || (flight.current&&!force))return;
+    flight.current?.abort();
+    const controller=new AbortController();
+    flight.current=controller;
+    try{
+      const response=await apiRequest<PendingPage|PendingApiRow[]>(path,{signal:controller.signal});
+      if(!controller.signal.aborted){
+        setResult({key:listKey,data:response});
+        setListError('');
+      }
+    }catch(reason){
+      if(!controller.signal.aborted){
+        setListError('No se pudieron actualizar los pendientes.');
+        throw reason;
+      }
+    }finally{if(flight.current===controller)flight.current=null;}
+  }
+  useEffect(()=>{
+    activeKey.current=listKey;
+    setListError('');
+    const timer=window.setTimeout(()=>{void reloadPending().catch(()=>{});},typingFilter?100:0);
+    return ()=>{
+      window.clearTimeout(timer);
+      activeKey.current='';
+      flight.current?.abort();
+      flight.current=null;
     };
-  }, [currentUser.id]);
+  },[listKey,typingFilter]);
 
   useEffect(() => {
     if (isBoss) {
@@ -5870,7 +6188,7 @@ function PendingScreen({ currentUser }: { currentUser: AuthUser }) {
   }, [isBoss, currentUser.id]);
 
   useOperationalRefresh(async () => {
-    setRows(await apiRequest<PendingApiRow[]>('/transactions/pending'));
+    await reloadPending();
     if (!isBoss) {
       const shift = await apiRequest<ShiftDetail | null>('/shifts/current');
       setAvailableCashCounts(shift?.cashCounts.ACTUAL);
@@ -5878,9 +6196,15 @@ function PendingScreen({ currentUser }: { currentUser: AuthUser }) {
     }
   }, !detail && !paymentModal && !payingId);
 
+  // Compatibility with the unpaged response during rollout.
   const processedRows = useMemo(() => {
+    if(serverPage)return serverPage.rows;
     const normalizedQuery = normalizeLookupValue(query);
     const filtered = rows.filter((row) => {
+      if (dashboardDay) {
+        const date = new Date(row.fecha_creacion);
+        if (Number.isNaN(date.getTime()) || new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Managua', year: 'numeric', month: '2-digit', day: '2-digit' }).format(date) !== dashboardDay || row.estado === 'CANCELADO') return false;
+      }
       if(!currencyVisible(currencyFilter,row.moneda))return false;
       if (!showPaid && ['PAGADO', 'CANCELADO'].includes(row.estado)) {
         return false;
@@ -5906,11 +6230,13 @@ function PendingScreen({ currentUser }: { currentUser: AuthUser }) {
       const comparison = firstValue.localeCompare(secondValue, 'es', { numeric: true });
       return sortDirection === 'asc' ? comparison : -comparison;
     });
-  }, [currencyFilter, columns, filters, isBoss, periodFilter, query, rows, showPaid, sortDirection, sortKey]);
+  }, [serverPage,dashboardDay, currencyFilter, columns, filters, isBoss, periodFilter, query, rows, showPaid, sortDirection, sortKey]);
 
-  const totalPages = Math.max(1, Math.ceil(processedRows.length / pageSize));
-  const pageRows = processedRows.slice((page - 1) * pageSize, page * pageSize);
+  const totalRows=serverPage?.total??processedRows.length;
+  const totalPages = Math.max(1, Math.ceil(totalRows / pageSize));
+  const pageRows = serverPage?.rows??processedRows.slice((page - 1) * pageSize, page * pageSize);
   const pendingSummary = useMemo(() => {
+    if(serverPage)return serverPage.summary;
     const summary = {
       POR_COBRAR: { NIO: 0, USD: 0, count: 0 },
       POR_PAGAR: { NIO: 0, USD: 0, count: 0 },
@@ -5922,17 +6248,18 @@ function PendingScreen({ currentUser }: { currentUser: AuthUser }) {
       summary[row.tipo].count += 1;
     }
     return summary;
-  }, [processedRows]);
+  }, [processedRows,serverPage]);
 
   useEffect(() => {
     setPage(1);
-  }, [currencyFilter, filters, pageSize, periodFilter, query, showPaid]);
+    setSelectedPendingIds([]);
+  }, [dashboardDay, currencyFilter, filters, pageSize, periodFilter, query, showPaid]);
 
   useEffect(() => {
-    if (page > totalPages) {
+    if (data && page > totalPages) {
       setPage(totalPages);
     }
-  }, [page, totalPages]);
+  }, [page, totalPages,data]);
 
   function cycleSort(key: keyof PendingApiRow) {
     if (sortKey !== key) {
@@ -6001,6 +6328,18 @@ function PendingScreen({ currentUser }: { currentUser: AuthUser }) {
     const index = processedRows.findIndex((pending) => pending.database_id === detail.pending.database_id);
     const target = processedRows[index + offset];
     if (target) void openPendingDetail(target);
+    else if(serverPage && index>=0){
+      const position=(page-1)*pageSize+index+offset;
+      if(position<0||position>=totalRows)return;
+      const nextPage=Math.floor(position/pageSize)+1;
+      const nextParams=new URLSearchParams(params);
+      nextParams.set('offset',String((nextPage-1)*pageSize));
+      void apiRequest<PendingPage>('/transactions/pending?'+nextParams).then(next=>{
+        if(activeKey.current!==listKey)return;
+        const item=next.rows[position%pageSize];
+        if(item){setPage(nextPage);void openPendingDetail(item);}
+      }).catch(()=>setError('No se pudo consultar el pendiente.'));
+    }
   }
 
   async function openPayment(row: PendingApiRow) {
@@ -6011,7 +6350,9 @@ function PendingScreen({ currentUser }: { currentUser: AuthUser }) {
     setError('');
     setMessage('');
     try {
-      setPaymentModal({ requestId:createFinancialRequestId(),pending: row, row: await loadPendingPaymentRow(row) });
+      const base=await loadPendingPaymentRow(row);
+      const draft=await paymentDraft.open('INDIVIDUAL',[paymentTarget(row)]);
+      if(draft)setPaymentModal({requestId:draft.requestId,pending:row,row:base});
     } catch (payError) {
       setError(payError instanceof Error ? payError.message : 'No fue posible abrir el pago pendiente.');
     } finally {
@@ -6026,6 +6367,11 @@ function PendingScreen({ currentUser }: { currentUser: AuthUser }) {
     setMessage('');
     try {
       const history = await apiRequest<PendingPaymentDetailApi>(`/transactions/pending/${row.database_id}/payments`);
+      const administrative=history.compensations.find(p=>p.observaciones?.endsWith('fuera de caja'));
+      if(administrative){
+        await requestSystemAlert('Este cobro administrativo no tiene movimientos de caja que revertir. Revise el registro en Auditoría.',administrative.observaciones??'Cobro fuera de caja');
+        return;
+      }
       const names = [...new Set(history.compensations.map(payment => `PEN-${String(payment.codigo_pendiente).padStart(6,'0')} ${payment.contraparte || ''}`))];
       if (!names.length) throw new Error('No se encontro una liquidacion para corregir.');
       const confirmed = await requestSystemConfirm(
@@ -6036,7 +6382,7 @@ function PendingScreen({ currentUser }: { currentUser: AuthUser }) {
       const result = await apiRequest<{ids:string[]}>(`/transactions/pending/${row.database_id}/reopen-batch`, {
         method:'POST',body:JSON.stringify({paymentIds:history.compensations.map(payment=>payment.id_abono)}),
       });
-      setRows(await apiRequest<PendingApiRow[]>('/transactions/pending'));
+      await reloadPending(true);
       setSelectedPendingIds(result.ids);
       setMessage('La liquidación fue revertida. Seleccione Efectivo, Combinado o Digital para registrarla nuevamente.');
       announceOperationalDataChange();
@@ -6055,7 +6401,7 @@ function PendingScreen({ currentUser }: { currentUser: AuthUser }) {
     setMessage('');
     try {
       const payload = buildTransactionBatchPayload(transactionRows);
-      await apiRequest(`/transactions/pending/${paymentModal.pending.database_id}/pay`, {
+      await paymentDraft.send(`/transactions/pending/${paymentModal.pending.database_id}/pay`, {
         method: 'POST',
         body: JSON.stringify({
           requestId:paymentModal.requestId,
@@ -6063,10 +6409,10 @@ function PendingScreen({ currentUser }: { currentUser: AuthUser }) {
           settlement: payload.settlement,
         }),
       });
-      setRows(await apiRequest<PendingApiRow[]>('/transactions/pending'));
+      setPaymentModal(null);
+      await refreshPaidRows();
       setShowPaid(true);
       setMessage(`El pendiente de ${paymentModal.pending.contraparte} fue marcado como pagado.`);
-      setPaymentModal(null);
       announceOperationalDataChange();
     } catch (payError) {
       setError(payError instanceof Error ? payError.message : 'No fue posible marcar el pendiente como pagado.');
@@ -6081,30 +6427,89 @@ function PendingScreen({ currentUser }: { currentUser: AuthUser }) {
   }
 
   // Un lote puede reunir turnos del mismo dia siempre que comparta sucursal, moneda y direccion.
-  async function validateBatchSelection() {
-    const selected = selectedPayablePendings();
+  const [external,setExternal]=useState<{
+    rows:PendingApiRow[];requestId:string;method:'EFECTIVO'|'DEPOSITO';reference:string;attempt?:string;
+  }|null>(null);
+
+  async function openExternal(){
+    if(!isBoss||payingId||submissionLocked)return;
+    setError('');setMessage('');setPayingId('batch');
+    try{
+      if(selectedPendingIds.length>50){setError('Seleccione hasta 50 pendientes por lote.');return;}
+      const selected=await validateBatchSelection(true);
+      if(!selected||activeKey.current!==listKey)return;
+      if(selected.length!==selectedPendingIds.length||selected.some(r=>r.tipo!=='POR_COBRAR'||r.estado_turno!=='CERRADO')){
+        setError('Fuera de caja solo admite pendientes por cobrar de turnos cerrados.');return;
+      }
+      setExternal({rows:selected,method:'EFECTIVO',reference:'',requestId:createFinancialRequestId()});
+    }catch{setError('No se pudo preparar el cobro administrativo. Revise la selección.');}
+    finally{setPayingId(null);}
+  }
+
+  async function confirmExternal(){
+    if(!external||!isBoss||paymentSubmitting.current||submissionLocked)return;
+    paymentSubmitting.current=true;
+    setPayingId('batch');setError('');
+    try{
+      const body=external.attempt??JSON.stringify({
+        scope:'ADMINISTRACION',confirmed:true,requestId:external.requestId,method:external.method,
+        currency:external.rows[0].moneda,reference:external.reference.trim()||undefined,
+        items:external.rows.map(r=>({id:r.database_id,transaction:r.transaction_database_id,shift:r.shift_database_id,
+          balance:String(r.saldo_pendiente),modified:r.fecha_modificacion})),
+      });
+      setExternal({...external,attempt:body});
+      const response=await apiRequest<{ids:string[];estado:string}>('/transactions/pending/pay-batch',{method:'POST',body});
+      if(response.estado!=='PAGADO'||response.ids.length!==external.rows.length||
+        !external.rows.every(r=>response.ids.includes(r.database_id)))throw new Error('Revise el resultado antes de registrar otro cobro.');
+      setExternal(null);
+      await finishBatchPayment(external.rows,external.method==='EFECTIVO'?'efectivo fuera de caja':'depósito fuera de caja');
+    }catch(e){setError(e instanceof Error?e.message:'No se pudo confirmar el cobro.');}
+    finally{paymentSubmitting.current=false;setPayingId(null);}
+  }
+
+  async function validateBatchSelection(outside=false) {
+    let selected = selectedPayablePendings();
+    if(serverPage){
+      selected=[];
+      try{
+        for(let i=0;i<selectedPendingIds.length;i+=50){
+          const ids=selectedPendingIds.slice(i,i+50);
+          const response=await apiRequest<PendingPage>('/transactions/pending?limit=50&paid=false&ids='+ids.join(','));
+          if(activeKey.current!==listKey)return null;
+          if(response.rows.length!==ids.length||response.rows.some(item=>!ids.includes(item.database_id))){
+            setError('La selección cambió. Revise los pendientes antes de liquidar.');
+            setSelectedPendingIds([]);
+            return null;
+          }
+          selected.push(...response.rows);
+        }
+      }catch{setError('No se pudo verificar la selección de pendientes.');return null;}
+    }
     if (!selected.length) {
       await requestSystemAlert('Seleccione al menos un pendiente disponible.', 'Seleccionar pendientes');
       return null;
     }
     const reference = selected[0];
     const referenceDate = new Date(reference.fecha_creacion).toLocaleDateString('en-CA', { timeZone:'America/Managua' });
-    if (selected.some((row) => row.tipo !== reference.tipo || row.moneda !== reference.moneda || row.sucursal !== reference.sucursal || new Date(row.fecha_creacion).toLocaleDateString('en-CA', { timeZone:'America/Managua' }) !== referenceDate)) {
-      await requestSystemAlert('Los pendientes deben tener el mismo tipo, moneda, sucursal y fecha.', 'Seleccion incompatible');
+    if (selected.some((row) => row.tipo !== reference.tipo || row.moneda !== reference.moneda || row.sucursal !== reference.sucursal || (!outside && new Date(row.fecha_creacion).toLocaleDateString('en-CA', { timeZone:'America/Managua' }) !== referenceDate))) {
+      await requestSystemAlert(outside?'Seleccione pendientes por cobrar de la misma sucursal y moneda.':'Los pendientes deben tener el mismo tipo, moneda, sucursal y fecha.', 'Seleccion incompatible');
       return null;
     }
     return selected;
   }
 
   async function openBatchCashPayment() {
-    const selected = await validateBatchSelection();
-    if (!selected) return;
+    if (payingId || !data) return;
     setPayingId('batch');
     try {
+      const selected = await validateBatchSelection();
+      if (!selected || activeKey.current !== listKey) return;
       const baseRow = await loadPendingPaymentRow(selected[0]);
       const total = selected.reduce((sum, row) => sum + Number(row.saldo_pendiente), 0);
+      const draft=await paymentDraft.open('EFECTIVO',selected.map(paymentTarget));
+      if(!draft)return;
       setBatchCashModal({
-        requestId:createFinancialRequestId(),
+        requestId:draft.requestId,
         pendings: selected,
         row: normalizeTransactionRow({
           ...baseRow,
@@ -6121,10 +6526,11 @@ function PendingScreen({ currentUser }: { currentUser: AuthUser }) {
   }
 
   async function openBatchDigitalPayment(method: 'DIGITAL' | 'MIXTO' = 'DIGITAL') {
-    const selected = await validateBatchSelection();
-    if (!selected) return;
+    if (payingId || !data) return;
     setPayingId('batch');
     try {
+      const selected = await validateBatchSelection();
+      if (!selected || activeKey.current !== listKey) return;
       const shift = isBoss
         ? await apiRequest<ShiftDetail>(`/shifts/${selected[0].shift_database_id}`)
         : await apiRequest<ShiftDetail | null>('/shifts/current');
@@ -6137,14 +6543,22 @@ function PendingScreen({ currentUser }: { currentUser: AuthUser }) {
         return;
       }
       const total = selected.reduce((sum, row) => sum + Number(row.saldo_pendiente), 0);
+      const draft=await paymentDraft.open(method,selected.map(paymentTarget));
+      if(!draft)return;
+      const recovered=draft.digital;
+      if(recovered&&!movements.some(m=>m.entity===recovered.entity&&m.code===recovered.movementCode)){
+        setError('El movimiento digital guardado ya no está disponible. Seleccione otro antes de continuar.');
+        recovered.entity=first.entity;
+        recovered.movementCode='';
+      }
       setBatchDigitalModal({
-        requestId:createFinancialRequestId(),
+        requestId:draft.requestId,
         pendings: selected,
         shift,
-        entity: first.entity,
-        movementCode: first.code,
+        entity: recovered?.entity??first.entity,
+        movementCode: recovered?.movementCode??first.code,
         method,
-        digitalAmount: method === 'DIGITAL' ? String(total) : '',
+        digitalAmount: method === 'DIGITAL' ? String(total) : recovered?.digitalAmount??'',
       });
     } catch (batchError) {
       setError(batchError instanceof Error ? batchError.message : 'No fue posible preparar el pago digital.');
@@ -6152,6 +6566,8 @@ function PendingScreen({ currentUser }: { currentUser: AuthUser }) {
       setPayingId(null);
     }
   }
+
+  useEffect(()=>{if(batchDigitalModal)paymentDraft.digital(batchDigitalModal);},[batchDigitalModal,paymentDraft]);
 
   async function submitBatchCash(transactionRows: CrudRow[]) {
     if (!batchCashModal || paymentSubmitting.current) return;
@@ -6162,7 +6578,7 @@ function PendingScreen({ currentUser }: { currentUser: AuthUser }) {
     try {
       const payload = buildTransactionBatchPayload(transactionRows);
       const isMixed = Boolean(batchCashModal.digital);
-      await apiRequest('/transactions/pending/pay-batch', {
+      await paymentDraft.send('/transactions/pending/pay-batch', {
         method: 'POST',
         body: JSON.stringify({
           requestId:batchCashModal.requestId,
@@ -6173,8 +6589,8 @@ function PendingScreen({ currentUser }: { currentUser: AuthUser }) {
           ...(batchCashModal.digital ? { digital: batchCashModal.digital } : {}),
         }),
       });
-      await finishBatchPayment(batchCashModal.pendings, isMixed ? 'efectivo y digital' : 'efectivo');
       setBatchCashModal(null);
+      await finishBatchPayment(batchCashModal.pendings, isMixed ? 'efectivo y digital' : 'efectivo');
     } catch (batchError) {
       setError(batchError instanceof Error ? batchError.message : 'No fue posible liquidar los pendientes.');
     } finally {
@@ -6191,7 +6607,7 @@ function PendingScreen({ currentUser }: { currentUser: AuthUser }) {
     setPayingId('batch');
     try {
       const rate = readExchangeRate();
-      await apiRequest('/transactions/pending/pay-batch', {
+      await paymentDraft.send('/transactions/pending/pay-batch', {
         method: 'POST',
         body: JSON.stringify({
           requestId:batchDigitalModal.requestId,
@@ -6201,8 +6617,8 @@ function PendingScreen({ currentUser }: { currentUser: AuthUser }) {
           digital: { entityCode: batchDigitalModal.entity, movementCode: batchDigitalModal.movementCode },
         }),
       });
-      await finishBatchPayment(batchDigitalModal.pendings, 'digital');
       setBatchDigitalModal(null);
+      await finishBatchPayment(batchDigitalModal.pendings, 'digital');
     } catch (batchError) {
       setError(batchError instanceof Error ? batchError.message : 'No fue posible liquidar los pendientes.');
     } finally {
@@ -6247,8 +6663,13 @@ function PendingScreen({ currentUser }: { currentUser: AuthUser }) {
     }
   }
 
+  async function refreshPaidRows(){
+    try{await reloadPending(true);}
+    catch{setError('Pago confirmado. No se pudo actualizar la lista. Actualice la pantalla sin repetir el pago.');}
+  }
+
   async function finishBatchPayment(pendings: PendingApiRow[], method: string) {
-    setRows(await apiRequest<PendingApiRow[]>('/transactions/pending'));
+    await refreshPaidRows();
     setSelectedPendingIds([]);
     setShowPaid(true);
     setMessage(`${pendings.length} pendientes fueron liquidados completamente en ${method}.`);
@@ -6272,27 +6693,28 @@ function PendingScreen({ currentUser }: { currentUser: AuthUser }) {
             { key: 'POR_PAGAR' as const, label: 'Por pagar', icon: ArrowUpRight },
           ]).map(({ key, label, icon: SummaryIcon }) => (
             <section className={`table-consolidation__group table-consolidation__group--${key === 'POR_COBRAR' ? 'income' : 'expense'}`} key={key}>
-              <header><SummaryIcon size={18}/><div><strong>{label}</strong><span>{pendingSummary[key].count} pendientes abiertos</span></div></header>
+              <header><SummaryIcon size={18}/><div><strong>{label}</strong><span>{data?pendingSummary[key].count+' pendientes abiertos':'…'}</span></div></header>
               <div className="table-consolidation__totals">
-                {currencyVisible(currencyFilter,'NIO')&&<strong>{formatCashCountMoney(pendingSummary[key].NIO, 'NIO')}</strong>}
-                {currencyVisible(currencyFilter,'USD')&&<strong>{formatCashCountMoney(pendingSummary[key].USD, 'USD')}</strong>}
+                {currencyVisible(currencyFilter,'NIO')&&<strong>{data?formatCashCountMoney(pendingSummary[key].NIO, 'NIO'):'…'}</strong>}
+                {currencyVisible(currencyFilter,'USD')&&<strong>{data?formatCashCountMoney(pendingSummary[key].USD, 'USD'):'…'}</strong>}
               </div>
             </section>
           ))}
           <section className="table-consolidation__actions" aria-label="Acciones de liquidacion">
-            <button type="button" className="secondary-button pending-settlement-button" title="Liquidar en efectivo" disabled={submissionLocked||!selectedPendingIds.length || Boolean(payingId)} onClick={() => void openBatchCashPayment()}>
+            {isBoss&&!dashboardDay&&<button type="button" className="secondary-button pending-settlement-button" disabled={!data||submissionLocked||!selectedPendingIds.length||!!payingId} onClick={()=>void openExternal()}>Fuera de caja</button>}
+            <button type="button" className="secondary-button pending-settlement-button" title="Liquidar en efectivo" disabled={!data||submissionLocked||!selectedPendingIds.length || Boolean(payingId)} onClick={() => void openBatchCashPayment()}>
               <Banknote size={17} /> Efectivo
             </button>
-            <button type="button" className="secondary-button pending-settlement-button" title="Liquidar con efectivo y movimiento digital" disabled={submissionLocked||!selectedPendingIds.length || Boolean(payingId)} onClick={() => void openBatchDigitalPayment('MIXTO')}>
+            <button type="button" className="secondary-button pending-settlement-button" title="Liquidar con efectivo y movimiento digital" disabled={!data||submissionLocked||!selectedPendingIds.length || Boolean(payingId)} onClick={() => void openBatchDigitalPayment('MIXTO')}>
               <ArrowRightLeft size={17} /> Combinado
             </button>
-            <button type="button" className="primary-button pending-settlement-button" title="Liquidar digitalmente" disabled={submissionLocked||!selectedPendingIds.length || Boolean(payingId)} onClick={() => void openBatchDigitalPayment('DIGITAL')}>
+            <button type="button" className="primary-button pending-settlement-button" title="Liquidar digitalmente" disabled={!data||submissionLocked||!selectedPendingIds.length || Boolean(payingId)} onClick={() => void openBatchDigitalPayment('DIGITAL')}>
               <Landmark size={17} /> Digital
             </button>
           </section>
         </div>
 
-        {isBoss && <PeriodFilterControl value={periodFilter} onChange={setPeriodFilter} includeDates />}
+        {isBoss && !dashboardDay && <PeriodFilterControl value={periodFilter} onChange={setPeriodFilter} includeDates />}
         <div className="table-toolbar">
           <label className="search-box">
             <Search size={17} />
@@ -6316,7 +6738,7 @@ function PendingScreen({ currentUser }: { currentUser: AuthUser }) {
               <tr>
                 <th className="selection-column">
                   <input
-                    name="pending-select-visible"
+                    name="pending-select-visible" disabled={Boolean(payingId)}
                     type="checkbox"
                     aria-label="Seleccionar pendientes visibles"
                     checked={pageRows.some((row) => !['PAGADO', 'CANCELADO'].includes(row.estado)) && pageRows.filter((row) => !['PAGADO', 'CANCELADO'].includes(row.estado)).every((row) => selectedPendingIds.includes(row.database_id))}
@@ -6357,17 +6779,17 @@ function PendingScreen({ currentUser }: { currentUser: AuthUser }) {
                       name={`pending-select-${row.database_id}`}
                       type="checkbox"
                       aria-label={`Seleccionar ${row.id}`}
-                      disabled={['PAGADO', 'CANCELADO'].includes(row.estado)}
+                      disabled={Boolean(payingId)||['PAGADO', 'CANCELADO'].includes(row.estado)}
                       checked={selectedPendingIds.includes(row.database_id)}
                       onChange={(event) => setSelectedPendingIds((current) => event.target.checked ? [...current, row.database_id] : current.filter((id) => id !== row.database_id))}
                     />
                   </td>
-                  <td className="number-column">{processedRows.length - ((page - 1) * pageSize + index)}</td>
-                  <td>{row.id}</td>
+                  <td className="number-column">{totalRows - ((page - 1) * pageSize + index)}</td>
+                  {!dashboardDay && <td>{row.id}</td>}
                   <td className="multi-line-cell">{formatTransferDate(row.fecha_creacion)}</td>
                   <td>{row.contraparte}</td>
                   <td>{row.entidad}</td>
-                  <td><strong>{row.movimiento}</strong><small className="pending-movement-code">{row.codigo_movimiento}</small></td>
+                  {!dashboardDay && <td><strong>{row.movimiento}</strong><small className="pending-movement-code">{row.codigo_movimiento}</small></td>}
                   <td className="pending-money-cell">
                     <span
                       className={`transaction-amount transaction-amount--${row.tipo === 'POR_PAGAR' ? 'out' : 'in'}`}
@@ -6378,7 +6800,7 @@ function PendingScreen({ currentUser }: { currentUser: AuthUser }) {
                       <span>{formatCashCountMoney(Number(row.monto_original), row.moneda)}</span>
                     </span>
                   </td>
-                  <td><span className={`pending-status pending-status--${row.estado.toLowerCase()}`}>{row.estado}</span></td>
+                  {!dashboardDay && <td><span className={`pending-status pending-status--${row.estado.toLowerCase()}`}>{row.estado}</span></td>}
                   <td className="multi-line-cell transaction-operator-cell">{isBoss ? `${row.cajero}\n${row.sucursal}` : row.cajero}</td>
                   <td>
                     <button
@@ -6397,13 +6819,13 @@ function PendingScreen({ currentUser }: { currentUser: AuthUser }) {
                   </td>
                 </tr>
               ))}
-              {pageRows.length === 0 && <tr><td colSpan={columns.length + 3} className="empty-table-cell">No hay pendientes para mostrar.</td></tr>}
+              {pageRows.length === 0 && <tr><td colSpan={columns.length + 3} className="empty-table-cell">{listError||(!data?'Cargando pendientes…':'No hay pendientes para mostrar.')}</td></tr>}
             </tbody>
           </table>
         </div>
 
         <div className="pagination-bar">
-          <span>Mostrando {pageRows.length} de {processedRows.length} registros</span>
+          <span>{listError||(!data?'Cargando pendientes…':'Mostrando '+pageRows.length+' de '+totalRows+' registros')}</span>
           <div className="action-row">
             <label className="page-size-control page-size-control--pagination">
               Registros
@@ -6438,8 +6860,8 @@ function PendingScreen({ currentUser }: { currentUser: AuthUser }) {
               }
             : undefined}
           navigation={{
-            currentIndex: processedRows.findIndex((pending) => pending.database_id === detail.pending.database_id),
-            total: processedRows.length,
+            currentIndex: (serverPage?(page-1)*pageSize:0)+processedRows.findIndex((pending) => pending.database_id === detail.pending.database_id),
+            total: totalRows,
             onPrevious: () => navigatePendingDetail(-1),
             onNext: () => navigatePendingDetail(1),
           }}
@@ -6450,24 +6872,56 @@ function PendingScreen({ currentUser }: { currentUser: AuthUser }) {
           key={`pending-payment-${paymentModal.pending.database_id}`}
           mode="pay"
           row={paymentModal.row}
+          {...paymentDraft.cashProps(paymentModal.row)}
           isSaving={payingId === paymentModal.pending.database_id}
           saveError={error}
           availableCashCounts={availableCashCounts}
           onCancel={() => {
-            if (!payingId) setPaymentModal(null);
+            if (!payingId) void paymentDraft.cancel(()=>setPaymentModal(null));
           }}
           onSave={payPending}
         />
+      )}
+      {isBoss&&external&&(
+        <dialog className="modal-panel pending-batch-dialog external-payment" aria-labelledby="external-title"
+          ref={node=>{if(node&&!node.open)node.showModal();}}
+          onCancel={event=>{event.preventDefault();if(!payingId){setExternal(null);setError('');}}}>
+          <header className="modal-header"><div><p>{external.rows[0].sucursal} · {external.rows.length} pendientes</p>
+            <h2 id="external-title">Cobro fuera de caja</h2></div>
+            <strong>{formatCashCountMoney(external.rows.reduce((n,r)=>n+Number(r.saldo_pendiente),0),external.rows[0].moneda)}</strong>
+          </header>
+          <div className="system-dialog__content">
+            <p>Confirme solo dinero que ya recibió la Administración. Este cobro no modifica arqueos ni saldos bancarios de caja.</p>
+            <ul tabIndex={0} aria-label="Pendientes seleccionados">
+              {external.rows.map(r=><li key={r.database_id}><span>{r.id} · {new Date(r.fecha_creacion).toLocaleDateString('es-NI',{timeZone:'America/Managua'})} · {r.contraparte}</span>
+                <strong>{formatCashCountMoney(Number(r.saldo_pendiente),r.moneda)}</strong></li>)}
+            </ul>
+            <label className="form-field">Medio recibido
+              <select disabled={!!external.attempt||!!payingId} value={external.method} onChange={e=>setExternal({...external,reference:'',method:e.target.value as 'EFECTIVO'|'DEPOSITO'})}>
+                <option value="EFECTIVO">Efectivo</option><option value="DEPOSITO">Depósito</option>
+              </select>
+            </label>
+            {external.method==='DEPOSITO'&&<label className="form-field">Referencia del depósito (opcional)
+              <input maxLength={80} disabled={!!external.attempt||!!payingId} value={external.reference} onChange={e=>setExternal({...external,reference:e.target.value})}/>
+            </label>}
+            {error&&<div className="login-error" role="alert">{error} Si hubo una interrupción, reintente aquí con la misma referencia o revise los pagados antes de iniciar otro lote.</div>}
+          </div>
+          <div className="modal-actions">
+            <button type="button" className="secondary-button" disabled={!!payingId} onClick={()=>{setExternal(null);setError('');}}>{external.attempt?'Cerrar':'Cancelar'}</button>
+            <button type="button" className="primary-button" disabled={!!payingId||submissionLocked} onClick={()=>void confirmExternal()}>{payingId?'Procesando...':external.attempt?'Reintentar cobro':'Confirmar cobro'}</button>
+          </div>
+        </dialog>
       )}
       {batchCashModal && (
         <TransactionModal
           key={`pending-batch-cash-${batchCashModal.pendings.map((row) => row.database_id).join('-')}`}
           mode="pay"
           row={batchCashModal.row}
+          {...paymentDraft.cashProps(batchCashModal.row)}
           isSaving={payingId === 'batch'}
           saveError={error}
           availableCashCounts={availableCashCounts}
-          onCancel={() => { if (!payingId) setBatchCashModal(null); }}
+          onCancel={() => { if (!payingId) void paymentDraft.cancel(()=>setBatchCashModal(null)); }}
           onSave={submitBatchCash}
         />
       )}
@@ -6486,6 +6940,8 @@ function PendingScreen({ currentUser }: { currentUser: AuthUser }) {
                 <span>{batchDigitalModal.pendings.length} pendientes · <strong>{formatCashCountMoney(total, batchDigitalModal.pendings[0].moneda)}</strong></span>
               </div><Landmark size={20}/></header>
               <div className="system-dialog__content">
+                {error&&<p className="login-error" role="alert">{error}</p>}
+                {paymentDraft.status&&<small role="status">{paymentDraft.status}</small>}
                 <label className="form-field">Cuenta bancaria
                   <select value={batchDigitalModal.entity} onChange={(event) => {
                     const entity = event.target.value;
@@ -6495,6 +6951,7 @@ function PendingScreen({ currentUser }: { currentUser: AuthUser }) {
                 </label>
                 <label className="form-field">Movimiento de {expectedDirection.toLowerCase()}
                   <select value={batchDigitalModal.movementCode} onChange={(event) => setBatchDigitalModal((current) => current ? { ...current, movementCode: event.target.value } : current)}>
+                    {!batchDigitalModal.movementCode&&<option value="">Seleccione un movimiento</option>}
                     {entityMovements.map((movement) => <option key={movement.code} value={movement.code}>{movement.code} - {movement.name}</option>)}
                   </select>
                 </label>
@@ -6512,7 +6969,7 @@ function PendingScreen({ currentUser }: { currentUser: AuthUser }) {
                 )}
               </div>
               <div className="modal-actions">
-                <button type="button" className="secondary-button danger-button" disabled={payingId === 'batch'} onClick={() => setBatchDigitalModal(null)}><X size={17} />Cancelar</button>
+                <button type="button" className="secondary-button danger-button" disabled={payingId === 'batch'} onClick={() => void paymentDraft.cancel(()=>setBatchDigitalModal(null))}><X size={17} />Cancelar</button>
                 <button
                   type="button"
                   className="primary-button"
@@ -8143,9 +8600,13 @@ function ShiftModal({
   }
 
   async function saveDraft(prepared = false) {
+    if (isSaving) return;
     setSaveError('');
     setIsSaving(true);
     try {
+      if (isCloseMode && Math.abs(Number(closingDifference.differenceNio.toFixed(2))) > 0 && !await requestSystemConfirm(
+        'Queda una diferencia de efectivo de ' + formatCashCountMoney(closingDifference.differenceNio,'NIO') + ' sin registrar. Revise la diferencia o confirme el cierre conservando el faltante o sobrante.',
+        {title:'Diferencia sin registrar',confirmLabel:'Cerrar sin registrar',tone:'danger'})) return;
       const completedDraft = {
         ...draft,
         openingNio: openingTotals.NIO.toFixed(2),
@@ -8693,7 +9154,53 @@ function ShiftBankBalanceTables({
   );
 }
 
+type TransactionRecovery = { requestId: string; row: CrudRow; state?: TransactionRecoveryState };
+type TransactionRecoveryState = { removedIds?:string[]; drafts: CrudRow[]; activeTabIndex: number; cashView: 'received' | 'change'; selectedSettlementPendingIds: string[]; specialExchangeRateEnabled: boolean; exchangeRate: ExchangeRate };
+const persistentBatches=(import.meta as ImportMeta & {env?:Record<string,string>}).env?.VITE_BATCH_DRAFTS==='1';
+function draftCommand<T>(command:object){
+  return apiRequest<T>('/transactions/batch-draft',{method:'POST',body:JSON.stringify(command)});
+}
+const countsKeys=['cashCountNio','cashCountUsd','changeCashCountNio','changeCashCountUsd'] as const;
+function packBatch(state:TransactionRecoveryState){
+  return {...state,drafts:state.drafts.map(row=>({
+    entity:row.entity,movementCode:row.movementCode,currency:row.currency,amountValue:row.amountValue,
+    pendingName:row.pendingName,description:row.description,exchangeRateType:row.exchangeRateType,
+    changeExchangeRateType:row.changeExchangeRateType,
+    ...Object.fromEntries(countsKeys.map(key=>[key,readTransactionCashCount(row[key])])),
+  }))};
+}
+function unpackBatch(state:TransactionRecoveryState,shift:ShiftDetail){
+  return {...state,drafts:state.drafts.map((row,index)=>{
+    const movement=shift.availableMovements.find(m=>m.entity===row.entity&&m.code===row.movementCode&&m.currencies.includes(row.currency as CashCurrency));
+    if(row.movementCode&&!movement)throw Error('Movimiento no disponible');
+    return {...row,id:String(index+1),shiftDatabaseId:shift.database_id,movement:movement?.name??'',
+      direction:movement?.direction??'',status:'Registrada',
+      ...Object.fromEntries(countsKeys.map(key=>[key,JSON.stringify(row[key])]))};
+  })};
+}
+type GroupDraft={anchor:string;ids:string[];removed:string[];state:TransactionRecoveryState};
+function packGroupEdit(state:TransactionRecoveryState,anchor:string){
+  const {removedIds,...rest}=state;
+  return {anchor,ids:rest.drafts.map(r=>r.databaseId),removed:removedIds??[],state:packBatch(rest)};
+}
+function recoverGroupEdit(data:GroupDraft,originals:CrudRow[]):TransactionRecoveryState{
+  const ids=[...data.ids,...data.removed];
+  if(ids.length!==originals.length||!originals.every(r=>ids.includes(r.databaseId)))throw Error('El grupo cambió. Vuelva a consultar.');
+  const drafts=data.state.drafts.map((fields,index)=>{
+    const original=originals.find(r=>r.databaseId===data.ids[index])!;
+    const movement=fields.entity===original.entity&&fields.movementCode===original.movementCode
+      ?original.movement:getMovementRowsForEntity(fields.entity).find(r=>r.code===fields.movementCode)?.name;
+    if(!movement&&fields.movementCode)throw Error('Movimiento no disponible. Revise el grupo.');
+    return {...original,...fields,movement:movement??'',direction:getTransactionMovementDirection(fields.entity,movement??''),
+      ...Object.fromEntries(countsKeys.map(k=>[k,JSON.stringify(fields[k])]))};
+  });
+  return {...data.state,drafts,removedIds:data.removed};
+}
+const transactionRecovery = new VolatileDraft<TransactionRecovery>();
+let sessionInterruptionNotice = false;
+
 function TransactionTable({ config, currentUser }: { config: CrudConfig; currentUser: AuthUser }) {
+  const paymentDraft=usePaymentDraft();
   const [rows, setRows] = useState<CrudRow[]>([]);
   const [currentShift, setCurrentShift] = useState<ShiftDetail | null>(null);
   const [transactionShiftId,setTransactionShiftId]=useState(()=>{
@@ -8723,6 +9230,16 @@ function TransactionTable({ config, currentUser }: { config: CrudConfig; current
   const [isSavingTransactions, setIsSavingTransactions] = useState(false);
   const [transactionsLoading, setTransactionsLoading] = useState(true);
   const [transactionsLoadError, setTransactionsLoadError] = useState('');
+  const [recoveredTransaction,setRecoveredTransaction]=useState<TransactionRecoveryState>();
+  const writer=useRef<DraftWriter|null>(null);
+  const [draftStatus,setDraftStatus]=useState('');
+  const editBaseline=useRef('');
+  const pendingGroupBody=useRef('');
+  const openingDraft=useRef(false);
+  const activeDraftShift=useRef('');
+  activeDraftShift.current=currentShift?.database_id||'';
+  useEffect(()=>()=>{writer.current?.stop();activeDraftShift.current='';},[]);
+  const batchConfirmed=useRef(false);
   const batchRequestId=useRef('');
   const batchSubmitting=useRef(false);
   const voidRequestIds=useRef(new Map<string,{requestId:string;expectedVersion:string}>());
@@ -8911,10 +9428,54 @@ function TransactionTable({ config, currentUser }: { config: CrudConfig; current
     setSortDirection('desc');
   }
 
-  function openCreateModal() {
+  async function openCreateModal() {
     const entity = [...new Set(currentShift?.availableAccounts.map((account) => account.entity) ?? [])][0] || '';
     if(currentUser.roleCode==='CAJERO'&&(!currentShift||currentShift.estado==='CERRADO'||currentShift.write_locked))return;
-    batchRequestId.current=createFinancialRequestId();
+    batchConfirmed.current = false;
+    let recovered = transactionRecovery.read(currentUser.id + ':' + currentUser.roleCode, currentShift?.database_id || '');
+    if(openingDraft.current)return;
+    setDraftStatus('');
+    writer.current?.stop();writer.current=null;
+    if(persistentBatches && currentUser.roleCode==='CAJERO' && currentShift){
+      const shiftId=currentShift.database_id;
+      const token=window.sessionStorage.getItem(authTokenStorageKey);
+      const valid=()=>activeDraftShift.current===shiftId && token===window.sessionStorage.getItem(authTokenStorageKey);
+      openingDraft.current=true;
+      try{
+        const remote=await draftCommand<{status:string;requestId:string;revision:string;draft:TransactionRecoveryState}>({action:'load',shiftId,requestId:recovered?.requestId});
+        if(!valid())return;
+        if(remote.status==='confirmed'){
+          transactionRecovery.clearMatching(currentUser.id+':'+currentUser.roleCode,shiftId,d=>d.requestId===recovered?.requestId);
+          setTransactionSaveError('La operación ya fue registrada. Revise la lista antes de iniciar otra.');
+          void reloadTransactions();return;
+        }
+        if(remote.status!=='empty'&&remote.status!=='review')throw Error();
+        if(remote.status==='review'){
+          if(!await requestSystemConfirm('Hay una transacción sin terminar en este turno. Revise los datos y saldos antes de guardar.',{title:'Borrador disponible',confirmLabel:'Recuperar',cancelLabel:'Volver'} )||!valid())return;
+          const state=unpackBatch(remote.draft,currentShift);
+          recovered={requestId:remote.requestId,row:state.drafts[0],state};
+        }
+        const requestId=recovered?.requestId??createFinancialRequestId();
+        batchRequestId.current=requestId;
+        writer.current=new DraftWriter(remote.revision??null,async(action,revision,draft)=>{
+          if(!valid())throw Error();
+          return draftCommand({action,input:{shiftId,requestId,revision,draft}});
+        },setDraftStatus);
+        if(remote.status==='review'&&recovered?.state)writer.current.seed(packBatch(recovered.state));
+      }catch{
+        setTransactionSaveError('No se pudo consultar el borrador. Vuelva a intentar antes de iniciar otra operación.');
+        return;
+      }finally{openingDraft.current=false;}
+    }
+    if (recovered?.state) {
+      batchRequestId.current = recovered.requestId;
+      setTransactionSaveError('Borrador recuperado. Revise datos y saldos antes de guardar. Si hubo un envio sin confirmar, se conserva su referencia para evitar duplicados.');
+      setRecoveredTransaction(recovered.state);
+      setModal({mode:'create',row:recovered.row});
+      return;
+    }
+    setRecoveredTransaction(undefined);
+    if(!writer.current)batchRequestId.current=createFinancialRequestId();
     setShowExchangeCalculator(false);
     setTransactionSaveError('');
     setModal({
@@ -8977,8 +9538,38 @@ function TransactionTable({ config, currentUser }: { config: CrudConfig; current
                 changeCounts: index === lastIndex ? shared.changeCounts : {NIO:[],USD:[]},
               }}), sharedLegacy: '1' };
             });
-            if(mode==='edit')batchRequestId.current=createFinancialRequestId();
-            setModal({mode,row:groupRows.find(item => item.databaseId===row.databaseId) ?? groupRows[0],editVersion:group.editVersion,groupRows,payments:group.compensations});
+            let selected=groupRows.find(item=>item.databaseId===row.databaseId)??groupRows[0];
+            if(mode==='edit'){
+              writer.current?.stop();writer.current=null;
+              setRecoveredTransaction(undefined);setDraftStatus('');editBaseline.current='';pendingGroupBody.current='';
+              batchRequestId.current=createFinancialRequestId();
+              if(persistentBatches){
+                if(!sourceId||!selected?.transactionGroupId)throw Error('Falta el turno o grupo de la edición.');
+                const id=selected.transactionGroupId,version=requireEditVersion(group.editVersion);
+                const token=sessionStorage.getItem(authTokenStorageKey);
+                const valid=()=>token&&token===sessionStorage.getItem(authTokenStorageKey)&&request===detailRequestRef.current;
+                const send=<T,>(command:object)=>apiRequest<T>('/transactions/edit-draft',{method:'POST',body:JSON.stringify({id,version,command})});
+                const remote=await send<{status:string;requestId:string;revision:string;draft:GroupDraft}>({action:'load',shiftId:sourceId});
+                if(!valid())return;
+                if(remote.status!=='empty'&&remote.status!=='review')throw Error('Revise la versión del grupo.');
+                if(remote.status==='review'){
+                  const removed=remote.draft.removed.length;
+                  const warning=removed?' Hay '+removed+' transacciones marcadas para anular al guardar.':'';
+                  if(!await requestSystemConfirm('Existe una edición sin terminar. Revise los cambios antes de guardar.'+warning,{title:'Borrador de edición',confirmLabel:'Recuperar',cancelLabel:'Volver'})||!valid())return;
+                  const restored=recoverGroupEdit(remote.draft,groupRows);
+                  selected=groupRows.find(r=>r.databaseId===remote.draft.anchor)!;
+                  setRecoveredTransaction(restored);
+                  batchRequestId.current=remote.requestId;
+                }
+                const requestId=batchRequestId.current;
+                writer.current=new DraftWriter(remote.revision??null,async(action,revision,draft)=>{
+                  if(!valid())throw Error();
+                  return send({action,input:{shiftId:sourceId,requestId,revision,draft}});
+                },setDraftStatus);
+                if(remote.status==='review')writer.current.seed(remote.draft);
+              }
+            }
+            setModal({mode,row:selected,editVersion:group.editVersion,groupRows,payments:group.compensations});
           }
         }
         return;
@@ -9002,7 +9593,9 @@ function TransactionTable({ config, currentUser }: { config: CrudConfig; current
         setTransactionSaveError('La transaccion no tiene un pendiente disponible para liquidar.');
         return;
       }
-      batchRequestId.current=createFinancialRequestId();
+      const draft=await paymentDraft.open('INDIVIDUAL',[{id:paymentRow.pendingDatabaseId,balance:String(paymentRow.pendingBalance),currency:paymentRow.currency,type:paymentRow.pendingType}]);
+      if(!draft)return;
+      batchRequestId.current=draft.requestId;
       setModal({ mode: 'pay', row: preparePendingPaymentRow(paymentRow) });
     } catch (error) {
       setTransactionSaveError(
@@ -9040,7 +9633,21 @@ function TransactionTable({ config, currentUser }: { config: CrudConfig; current
           }})),
           voidIds,preferential:rowsToSave.some(row=>row.specialExchangeRate==='36.55'),
         };
-        await apiRequest(`/transactions/${modal.row.databaseId}/group`, {method:'PUT',body:JSON.stringify(payload)});
+        const body=JSON.stringify(payload);
+        const repeating=!!pendingGroupBody.current;
+        if(repeating&&pendingGroupBody.current!==body)throw Error('Hay una edición sin confirmar. Revise el registro antes de cambiar los datos.');
+        if(!repeating)await writer.current?.flush();
+        pendingGroupBody.current=body;
+        try{
+          const result=await apiRequest<{updated:number;voided:number}>(`/transactions/${modal.row.databaseId}/group`, {method:'PUT',body});
+          if(result?.updated!==payload.updates.length||result?.voided!==voidIds.length)
+            throw Error('Confirmación incompleta. Revise el registro antes de reintentar.');
+        }catch(error){
+          if(!repeating&&error instanceof ApiRequestError&&[400,401,403,404,409,413,422,429].includes(error.status??0))pendingGroupBody.current='';
+          throw error;
+        }
+        pendingGroupBody.current='';
+        writer.current?.stop();
         await reloadTransactions(); setModal(null); announceOperationalDataChange();
       } catch (error) { setTransactionSaveError(error instanceof Error ? error.message : 'No se pudo guardar el grupo.'); }
       finally { batchSubmitting.current=false;setIsSavingTransactions(false); }
@@ -9058,12 +9665,13 @@ function TransactionTable({ config, currentUser }: { config: CrudConfig; current
       setTransactionSaveError('');
       try {
         const payload = buildTransactionBatchPayload(rowsToSave);
-        await apiRequest(`/transactions/pending/${paymentRow.pendingDatabaseId}/pay`, {
+        await paymentDraft.send(`/transactions/pending/${paymentRow.pendingDatabaseId}/pay`, {
           method: 'POST',
           body: JSON.stringify({ requestId:batchRequestId.current,rates: payload.rates, settlement: payload.settlement }),
         });
-        await reloadTransactions();
         setModal(null);
+        try{await reloadTransactions();}
+        catch{setTransactionSaveError('Pago confirmado. Actualice la lista sin repetir el pago.');}
         announceOperationalDataChange();
       } catch (error) {
         setTransactionSaveError(
@@ -9124,10 +9732,23 @@ function TransactionTable({ config, currentUser }: { config: CrudConfig; current
     setIsSavingTransactions(true);
     setTransactionSaveError('');
     try {
-      await apiRequest<CreatedTransactionBatch>('/transactions/batch', {
+      await writer.current?.flush();
+      const requestId=batchRequestId.current;
+      const shiftId=modal.row.shiftDatabaseId||currentShift?.database_id;
+      const receipt=await apiRequest<CreatedTransactionBatch>('/transactions/batch', {
         method: 'POST',
-        body: JSON.stringify({...buildTransactionBatchPayload(rowsToSave),requestId:batchRequestId.current,shiftId:modal.row.shiftDatabaseId||currentShift?.database_id}),
+        body: JSON.stringify({...buildTransactionBatchPayload(rowsToSave),requestId,shiftId}),
       });
+      const validId=(id:unknown)=>typeof id==='string' && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id);
+      if(!validId(receipt?.groupId)||!Array.isArray(receipt.transactions)
+        ||receipt.transactions.length!==rowsToSave.length||!receipt.transactions.every(item=>validId(item?.id))
+        ||new Set(receipt.transactions.map(item=>item.id.toLowerCase())).size!==rowsToSave.length){
+        throw new Error('Confirmación incompleta. Se conserva el borrador. Revise el registro antes de reintentar con la misma referencia.');
+      }
+      transactionRecovery.clearMatching(currentUser.id+':'+currentUser.roleCode,shiftId||'',draft=>draft.requestId===requestId);
+      if(batchRequestId.current!==requestId)return;
+      writer.current?.stop();
+      batchConfirmed.current=true;
       // Un reenvio confirmado puede referirse a un registro ya corregido o anulado.
       await reloadTransactions();
       setModal(null);
@@ -9396,6 +10017,17 @@ function TransactionTable({ config, currentUser }: { config: CrudConfig; current
           mode={modal.mode}
           row={modal.row}
           groupRows={modal.groupRows}
+          recoveryState={modal.mode==='pay'?paymentDraft.cashProps(modal.row).recoveryState:modal.mode==='view'?undefined:recoveredTransaction}
+          onRecoveryState={modal.mode==='pay'?paymentDraft.cashProps(modal.row).onRecoveryState:modal.mode==='create' ? state => {
+            if(batchConfirmed.current)return;
+            if(state.drafts.some(r=>r.amountValue||r.movementCode||r.description||r.pendingName||countsKeys.some(k=>Object.keys(readTransactionCashCount(r[k])).length))||state.selectedSettlementPendingIds.length||state.drafts.length>1||state.specialExchangeRateEnabled||draftStatus)
+              writer.current?.change(packBatch(state));
+            transactionRecovery.save(currentUser.id + ':' + currentUser.roleCode, modal.row.shiftDatabaseId || currentShift?.database_id || '', {requestId:batchRequestId.current,row:modal.row,state}); } : modal.mode==='edit'&&writer.current ? state=>{
+              const packed=packGroupEdit(state,modal.row.databaseId);
+              const json=JSON.stringify(packed);
+              editBaseline.current ||= json;
+              if(!pendingGroupBody.current&&(draftStatus||json!==editBaseline.current))writer.current?.change(packed);
+            }:undefined}
           linkedPayments={modal.payments}
           availableAccounts={currentShift?.availableAccounts ?? []}
           availableMovements={currentShift?.availableMovements ?? []}
@@ -9403,9 +10035,25 @@ function TransactionTable({ config, currentUser }: { config: CrudConfig; current
           activeBranch={currentShift?.sucursal}
           availableCashCounts={currentShift?.cashCounts.ACTUAL}
           isSaving={isSavingTransactions}
+          draftStatus={modal.mode==='pay'?paymentDraft.status:modal.mode==='view'?'':draftStatus}
           saveError={transactionSaveError}
-          onCancel={() => {
+          onCancel={async() => {
+            if(modal.mode==='pay'&&!isSavingTransactions)return paymentDraft.cancel(()=>setModal(null));
             if (!isSavingTransactions) {
+              if((modal.mode==='create'||modal.mode==='edit')&&writer.current){
+                if(modal.mode==='edit'&&pendingGroupBody.current){
+                  if(!await requestSystemConfirm('La edición podría estar registrada. Revise el grupo antes de volver a operar.',{confirmLabel:'Cerrar y revisar'}))return;
+                  writer.current.stop();setModal(null);return;
+                }
+                if(draftStatus&&!await requestSystemConfirm('Se descartará este borrador sin registrar movimientos.',{title:'Descartar borrador',confirmLabel:'Descartar'}))return;
+                try{await writer.current.discard();}
+                catch{
+                  setTransactionSaveError('No se confirmó el descarte. Consulte el borrador de nuevo antes de continuar.');
+                  if(!await requestSystemConfirm('El servidor podría conservar otra versión. ¿Cerrar y perder los cambios locales?',{title:'Descarte sin confirmar',confirmLabel:'Cerrar'}))return;
+                }
+                writer.current=null;
+              }
+              if (modal.mode==='create') transactionRecovery.clearMatching(currentUser.id+':'+currentUser.roleCode,modal.row.shiftDatabaseId||currentShift?.database_id||'',draft=>draft.requestId===batchRequestId.current);
               detailRequestRef.current++;
               setModal(null);
             }
@@ -9489,6 +10137,21 @@ function TransactionGroupView({ detail, onClose, onEdit }: { detail: Transaction
   </div>;
 }
 
+function SessionExpiryNotice() {
+  const [stage,setStage]=useState<ReturnType<typeof sessionWarningStage>>(null);
+  useEffect(()=>{
+    const check=()=>{
+      try {
+        const token=window.sessionStorage.getItem(authTokenStorageKey);
+        const payload=JSON.parse(atob((token?.split('.')[1]||'').replace(/-/g,'+').replace(/_/g,'/')));
+        setStage(sessionWarningStage(payload.exp));
+      } catch { setStage(null); }
+    };
+    check();const timer=window.setInterval(check,15000);return()=>window.clearInterval(timer);
+  },[]);
+  return stage===null?null:<p className="login-error" role="status" aria-live="assertive">{stage==='early'?'Primer aviso: su sesión vence en 15 minutos o menos.':stage==='final'?'Último aviso: su sesión vence en 5 minutos o menos.':'Su sesión llegó a su hora de vencimiento.'} Termine y guarde cuando sea posible. Ante una interrupción, no recargue ni cierre esta pestaña.</p>;
+}
+
 function TransactionModal({
   mode,
   row,
@@ -9506,6 +10169,9 @@ function TransactionModal({
   onEdit,
   onPay,
   navigation,
+  recoveryState,
+  draftStatus,
+  onRecoveryState,
 }: {
   mode: ModalMode | 'view' | 'pay';
   row: CrudRow;
@@ -9523,15 +10189,18 @@ function TransactionModal({
   onEdit?: (row: CrudRow) => void;
   onPay?: () => void;
   navigation?: ModalRecordNavigation;
+  recoveryState?: TransactionRecoveryState;
+  draftStatus?:string;
+  onRecoveryState?: (state: TransactionRecoveryState) => void;
 }) {
   const isReadOnly = mode === 'view';
   const isPayment = mode === 'pay';
   const isTransactionLocked = isReadOnly || isPayment;
   const initialDraft = useMemo(() => normalizeTransactionRow(row), [row]);
-  const [drafts, setDrafts] = useState<CrudRow[]>(() => groupRows?.map(normalizeTransactionRow) ?? [initialDraft]);
-  const [removedIds, setRemovedIds] = useState<string[]>([]);
+  const [drafts, setDrafts] = useState<CrudRow[]>(() => recoveryState?.drafts ?? groupRows?.map(normalizeTransactionRow) ?? [initialDraft]);
+  const [removedIds, setRemovedIds] = useState<string[]>(recoveryState?.removedIds??[]);
   const groupVoidConfirming=useRef(false);
-  const [activeTabIndex, setActiveTabIndex] = useState(() => Math.max(0, groupRows?.findIndex(item=>item.databaseId===row.databaseId) ?? 0));
+  const [activeTabIndex, setActiveTabIndex] = useState(() => recoveryState?.activeTabIndex ?? Math.max(0, groupRows?.findIndex(item=>item.databaseId===row.databaseId) ?? 0));
   const draft = drafts[activeTabIndex] ?? drafts[0];
   const transactionGroupIdRef = useRef(
     row.transactionGroupId || `GRP-${Date.now().toString(36).toUpperCase()}`,
@@ -9546,15 +10215,15 @@ function TransactionModal({
     NIO: readTransactionCashCount(draft.changeCashCountNio),
     USD: readTransactionCashCount(draft.changeCashCountUsd),
   };
-  const [cashView, setCashView] = useState<'received' | 'change'>('received');
+  const [cashView, setCashView] = useState<'received' | 'change'>(recoveryState?.cashView ?? 'received');
   const [showExchangeCalculator, setShowExchangeCalculator] = useState(false);
   const [showDigitalCalculator, setShowDigitalCalculator] = useState(false);
   const [showDirectoryLookup, setShowDirectoryLookup] = useState(false);
   const [availablePendings, setAvailablePendings] = useState<PendingApiRow[]>([]);
-  const [selectedSettlementPendingIds, setSelectedSettlementPendingIds] = useState<string[]>([]);
+  const [selectedSettlementPendingIds, setSelectedSettlementPendingIds] = useState<string[]>(recoveryState?.selectedSettlementPendingIds ?? []);
   const [showPendingSettlement, setShowPendingSettlement] = useState(false);
   const [pendingSettlementQuery, setPendingSettlementQuery] = useState('');
-  const [specialExchangeRateEnabled, setSpecialExchangeRateEnabled] = useState(() => mode !== 'create' && mode !== 'pay' && row.exchangeRateBuy === '36.55');
+  const [specialExchangeRateEnabled, setSpecialExchangeRateEnabled] = useState(() => recoveryState?.specialExchangeRateEnabled ?? (mode !== 'create' && mode !== 'pay' && row.exchangeRateBuy === '36.55'));
   const modalRef = useAutoFocusFirstField<HTMLElement>();
   useEffect(() => {
     if (mode !== 'create') return;
@@ -9630,12 +10299,16 @@ function TransactionModal({
       parseMoneyValue(transactionDraft.amountValue) <= 0,
   );
   const [exchangeRate] = useState<ExchangeRate>(() => {
+    if (recoveryState) return recoveryState.exchangeRate;
     const current = readExchangeRate();
     return {
       buy: row.exchangeRateBuy === '36.55' ? current.buy : row.exchangeRateBuy || current.buy,
       sell: row.exchangeRateSell || current.sell,
     };
   });
+  useEffect(() => {
+    onRecoveryState?.({...(mode==='edit'?{removedIds}:{}),drafts, activeTabIndex, cashView, selectedSettlementPendingIds, specialExchangeRateEnabled, exchangeRate});
+  }, [drafts, activeTabIndex, cashView, selectedSettlementPendingIds, specialExchangeRateEnabled, exchangeRate, onRecoveryState,mode,removedIds]);
   const transactionExchangeRate: ExchangeRate = specialExchangeRateEnabled
     ? { ...exchangeRate, buy: '36.55' }
     : exchangeRate;
@@ -9983,6 +10656,10 @@ function TransactionModal({
 
   async function saveWithCashCount() {
     if (isReadOnly) return;
+    if(selectedSettlementPendingIds.length!==selectedSettlementPendings.length){
+      await requestSystemAlert('Revise los pendientes seleccionados. Alguno ya no está disponible.','Pendientes sin confirmar');
+      return;
+    }
     const hasPending = drafts.some((transactionDraft) => transactionDraft.pendingName.trim());
     const hasEnteredCash = cashTotals.NIO > 0 || cashTotals.USD > 0 || changeCashTotals.NIO > 0 || changeCashTotals.USD > 0;
     if (!isPayment && hasPending && hasEnteredCash) {
@@ -10047,6 +10724,7 @@ function TransactionModal({
           <div>
             <p>{mode === 'create' ? 'Nuevo registro' : mode === 'edit' ? 'Editar registro' : mode === 'pay' ? 'Pago de pendiente' : 'Consulta de registro'}</p>
             <h2>{isReadOnly ? 'Detalle de transaccion' : isPayment ? 'Liquidar pendiente' : 'Registro de transaccion'}</h2>
+            {!isReadOnly && <SessionExpiryNotice />}
           </div>
           {draft.digitalSettlement !== '1' && <div
             className={`transaction-group-change-summary transaction-group-change-summary--${customerBalanceTone}`}
@@ -10479,6 +11157,7 @@ function TransactionModal({
         </div>
 
         <div className="modal-actions">
+          {draftStatus && <small role="status">{draftStatus}</small>}
           {saveError && (
             <p className="transaction-save-error" role="alert">
               {saveError}

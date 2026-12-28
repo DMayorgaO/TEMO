@@ -1,0 +1,11 @@
+--- a/backend/src/modules/transactions/transactions.service.ts
++++ b/backend/src/modules/transactions/transactions.service.ts
+@@ -804,7 +804,7 @@
+        left join temo.contrapartes cp on cp.id_contraparte=pp.id_contraparte
+        join temo.monedas m on m.id_moneda = ap.id_moneda
+        join temo.transacciones t on t.id_transaccion = ap.id_transaccion
+-       where ap.id_lote_liquidacion in (
++       where (ap.id_turno_aplicacion is not null or t.id_grupo_transacciones=$1) and ap.id_lote_liquidacion in (
+          select linked.id_lote_liquidacion from temo.abonos_pendientes linked
+          join temo.transacciones operation on operation.id_transaccion=linked.id_transaccion where operation.id_grupo_transacciones=$1
+        )

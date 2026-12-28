@@ -1,8 +1,6 @@
 import { CallHandler, ExecutionContext, HttpException, NestInterceptor } from '@nestjs/common';
 import { defer, finalize } from 'rxjs';
-
-const routes = new Set(['/api/transactions/export', '/api/transactions/export-filtered', '/api/shifts/export',
-  '/api/shifts/dashboard/export', '/api/catalogs/export/:resource', '/api/catalogs/auditoria/exportaciones']);
+import { isExportRequest, reportLimits } from './report-workload-policy';
 
 export class ExportLimitInterceptor implements NestInterceptor {
   private readonly actors = new Map<string, { expires: number; count: number; active: number }>();
@@ -12,7 +10,7 @@ export class ExportLimitInterceptor implements NestInterceptor {
       method: string; user?: { id: string }; route?: { path?: string }; baseUrl?: string;
     }>();
     const route = `${request.baseUrl ?? ''}${request.route?.path ?? ''}`;
-    if (request.method !== 'POST' || !request.user?.id || !routes.has(route)) return next.handle();
+    if (!request.user?.id || !isExportRequest(request.method, route)) return next.handle();
     const actorId = request.user.id;
     // Reserve only when execution starts; every subscription owns its slot.
     return defer(() => {
@@ -20,12 +18,12 @@ export class ExportLimitInterceptor implements NestInterceptor {
       for (const [id, state] of this.actors) if (state.expires <= now && !state.active) this.actors.delete(id);
       let state = this.actors.get(actorId);
       if (!state) {
-        if (this.actors.size >= 1000) throw new HttpException('Exportaciones ocupadas. Intente nuevamente en un minuto.', 429);
-        state = { expires: now + 60000, count: 0, active: 0 };
+        if (this.actors.size >= reportLimits.trackedExportActors) throw new HttpException('Exportaciones ocupadas. Intente nuevamente en un minuto.', 429);
+        state = { expires: now + reportLimits.exportWindowMs, count: 0, active: 0 };
         this.actors.set(actorId, state);
       }
-      if (state.expires <= now) { state.expires = now + 60000; state.count = 0; }
-      if (state.count >= 30 || state.active >= 2) {
+      if (state.expires <= now) { state.expires = now + reportLimits.exportWindowMs; state.count = 0; }
+      if (state.count >= reportLimits.exportsPerWindow || state.active >= reportLimits.exportsPerActor) {
         throw new HttpException('Espere antes de solicitar otra exportacion. Puede seguir registrando transacciones.', 429);
       }
       state.count++; state.active++;

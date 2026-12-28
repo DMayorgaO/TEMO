@@ -50,7 +50,7 @@ test('transaction preserves original errors, destroys failed rollback connection
   assert.deepEqual(statements, ['BEGIN', 'ROLLBACK']);
   assert.deepEqual(releases, [true]);
   releases = []; statements = [];
-  service.pool = { connect: async () => ({ on: () => {}, removeListener: () => {}, query: async sql => { statements.push(sql); },
+  service.pool = { connect: async () => ({ on: () => {}, removeListener: () => {}, query: async sql => { statements.push(sql); return {command:sql}; },
     release: discard => releases.push(discard) }) };
   assert.equal(await service.transaction(async () => 'ok'), 'ok');
   assert.deepEqual(statements, ['BEGIN', 'COMMIT']);
@@ -60,7 +60,8 @@ test('transaction preserves original errors, destroys failed rollback connection
 test('privilege screening exposes flags only and identifies excessive API capabilities', async () => {
   const safe = { superuser: false, bypass_rls: false, administrative: false, privileged_membership: false,
     database_create: false, schema_create: false, owned_objects: 0, data_api_schema_access: false,
-    truncate_tables: false, create_triggers: false, audit_mutation: false, callable_definer: false, migration_mutation: false };
+    truncate_tables: false, create_triggers: false, audit_mutation: false, callable_definer: false, migration_mutation: false,
+    owned_routines: false, switchable_scope_owner: false, predefined_role_capabilities: false };
   let query;
   const inspect = row => inspectDatabasePrivileges({ query: async sql => { query = sql; return { rows: [row] }; } });
   assert.equal((await inspect(safe)).suitableForRestrictedApi, true);

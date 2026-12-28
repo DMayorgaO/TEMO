@@ -26,6 +26,7 @@ test('shift mutation scope and stale snapshots: real SQL with rollback', {skip:!
    select id_rol,'Mutation','QA',$1,'not-a-login-credential','ACTIVO',false from temo.roles where codigo=$2
    returning id_usuario as id,usuario as username,version_sesion as "sessionVersion",$2::text as "roleCode"`,[prefix+index,role])).rows[0];}
   const admin=await actor('JEFA',0),owner=await actor('CAJERO',1),peer=await actor('CAJERO',2),other=await actor('CAJERO',3),transfer=await actor('TRANSFERISTA',4);
+  await c.query("insert into temo.usuario_mfa(id_usuario,secreto_cifrado) values($1,'synthetic-not-otp')",[admin.id]);
   const branches=[];
   for(let i=0;i<2;i++)branches.push((await c.query(`insert into temo.sucursales(codigo,nombre,estado) values($1,$1,'ACTIVO') returning id_sucursal as id,nombre`,[prefix+i])).rows[0]);
   const inputs=[],shifts=[];
@@ -44,6 +45,16 @@ test('shift mutation scope and stale snapshots: real SQL with rollback', {skip:!
    audit:(await c.query("select count(*)::int n from temo.bitacora where tabla='turnos' and id_registro=$1",[id])).rows[0].n,
   });
   async function scenario(name,work){await t.test(name,async()=>{await c.query('savepoint scenario');try{await work();}finally{beforeWrite=null;failAudit=false;await c.query('rollback to savepoint scenario');await c.query('release savepoint scenario');}});}
+  await scenario('removed administrative MFA blocks opening edits and closure without blocking the cashier',async()=>{
+   await c.query('delete from temo.usuario_mfa where id_usuario=$1',[admin.id]);
+   const before=await snapshot();
+   for(const run of [()=>service.create(inputs[0],admin),()=>service.update(id,inputs[0],admin),
+    ()=>service.close(id,closeInput,admin),()=>service.rejectClose(id,admin)]){
+    await assert.rejects(run(),e=>e.getStatus?.()===403);assert.deepEqual(await snapshot(),before);
+   }
+   await service.saveCashCount(id,{counts:counts(2),changeNio:0},owner);
+   assert.equal(Number((await service.detail(id,owner)).cashCounts.ACTUAL.NIO.total),200);
+  });
   await scenario('own shift reads and writes; peers in same/other branch cannot access or mutate it',async()=>{
    assert.equal((await service.detail(id,owner)).database_id,id);
    for(const user of [peer,other,transfer]){
@@ -122,6 +133,7 @@ test('opening correction waits for concurrent closure and rejects it after commi
    select id_rol,'Mutation Race','QA',$1,'not-a-login-credential','ACTIVO',false from temo.roles where codigo=$2
    returning id_usuario as id,usuario as username,version_sesion as "sessionVersion",$2::text as "roleCode"`,[prefix+index,role])).rows[0]);
   const [admin,owner]=users;
+  await db.query("insert into temo.usuario_mfa(id_usuario,secreto_cifrado) values($1,'synthetic-not-otp')",[admin.id]);
   await db.query('insert into temo.usuarios_sucursales(id_usuario,id_sucursal) values($1,$2)',[owner.id,branch]);
   const service=new ShiftsService(db),input={branchId:branch,branch:prefix,register:prefix,cashier:owner.username,counts:counts(1),balances:[],notes:'race fixture',prepared:false};
   const shift=await service.create(input,admin),id=shift.database_id;

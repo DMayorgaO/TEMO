@@ -43,13 +43,12 @@ export class HandoversService {
 
   async list(user: AuthenticatedUser) {
     if (!['CAJERO','JEFA'].includes(user.roleCode) || user.mustChangePassword) throw new ForbiddenException();
-    await this.expire(this.db);
     const rows = await this.db.query(`select h.*,u.nombre_completo as emisor,v.nombre_completo as receptor,
       concat('TUR-',lpad(t.codigo_turno::text,6,'0')) as turno_origen,s.nombre as sucursal,c.nombre as caja
       from temo.traspasos_turno h join temo.turnos t on t.id_turno=h.id_turno_origen
       join temo.usuarios u on u.id_usuario=h.id_emisor join temo.usuarios v on v.id_usuario=h.id_receptor
       join temo.sucursales s on s.id_sucursal=t.id_sucursal join temo.cajas c on c.id_caja=t.id_caja
-      where h.estado='PENDIENTE' and ($1='JEFA' or h.id_emisor=$2 or h.id_receptor=$2)
+      where h.estado='PENDIENTE' and h.fecha_limite>clock_timestamp() and ($1='JEFA' or h.id_emisor=$2 or h.id_receptor=$2)
       order by h.fecha_creacion`, [user.roleCode, user.id]);
     return rows.rows;
   }
@@ -65,7 +64,7 @@ export class HandoversService {
       and not exists(select 1 from temo.turnos x where x.id_cajero=u.id_usuario
         and x.estado in ('ABIERTO','PENDIENTE_APERTURA','PENDIENTE_APROBACION'))
       and not exists(select 1 from temo.traspasos_turno h where h.id_receptor=u.id_usuario
-        and h.estado='PENDIENTE' and h.fecha_limite>now()) order by u.nombre_completo`, [shiftId,user.id]);
+        and h.estado='PENDIENTE' and h.fecha_limite>clock_timestamp()) order by u.nombre_completo`, [shiftId,user.id]);
     return result.rows;
   }
 

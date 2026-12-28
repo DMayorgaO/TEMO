@@ -18,6 +18,7 @@ test('exports reject missing or malformed session versions before SQL',async()=>
 test('preview: export handoff revalidates identity atomically with its audit',{skip:!process.env.TEMO_TEST_PREVIEW},async t=>{
   const c=new Client({connectionString:'postgresql://temo_preview@127.0.0.1:55433/temo_preview'});
   await c.connect();await c.query('begin');
+  c.transaction=async work=>{await c.query('savepoint export_attempt');try{const result=await work(c);await c.query('release savepoint export_attempt');return result;}catch(e){await c.query('rollback to savepoint export_attempt');await c.query('release savepoint export_attempt');throw e;}};
   try{
     if(process.env.TEMO_TEST_RESTRICTED_ROLE==='1')await require('./helpers/restricted-role.cjs').useRestrictedPreviewRole(c);
     const actors={};
@@ -26,6 +27,7 @@ test('preview: export handoff revalidates identity atomically with its audit',{s
         select id_rol,'Export','QA',$1,'not-a-login-credential','ACTIVO',false from temo.roles where codigo=$2
         returning id_usuario as id,version_sesion as "sessionVersion"`,['export_'+randomUUID().replaceAll('-',''),roleCode])).rows[0];
       actors[roleCode]={...actor,roleCode};
+      if(roleCode==='JEFA')await c.query("insert into temo.usuario_mfa(id_usuario,secreto_cifrado) values($1,'synthetic-not-otp')",[actor.id]);
     }
     const auditCount=async()=>(await c.query("select count(*)::int as n from temo.bitacora where id_usuario=any($1::uuid[])",[Object.values(actors).map(row=>row.id)])).rows[0].n;
     const rows=[{id:randomUUID(),name:'private payload sentinel'}],input={format:'PDF',ids:[rows[0].id]};
@@ -57,6 +59,25 @@ test('preview: export handoff revalidates identity atomically with its audit',{s
       await c.query("update temo.roles set estado='INACTIVO' where codigo='JEFA'");
       try{await assert.rejects(exportRows(actor),denied);}finally{await c.query("update temo.roles set estado='ACTIVO' where codigo='JEFA'");}
       assert.equal(await auditCount(),count);
+    });
+    for(const role of ['JEFA','CAJERO','TRANSFERISTA'])for(const section of ['Transacciones','Turnos','Usuarios','Grafica de transacciones'])for(const kind of ['requested','verified'])for(const state of ['valid','revoked','password',...(role==='JEFA'?['no-mfa']:[])])await t.test(`export ${section} ${kind}: ${role} ${state}`,async()=>{
+      await c.query('savepoint export_matrix');try{
+        const actor=actors[role];
+        if(state==='revoked')await c.query('update temo.usuarios set version_sesion=version_sesion+1 where id_usuario=$1',[actor.id]);
+        if(state==='password')await c.query('update temo.usuarios set debe_cambiar_contrasena=true where id_usuario=$1',[actor.id]);
+        if(state==='no-mfa')await c.query('delete from temo.usuario_mfa where id_usuario=$1',[actor.id]);
+        const before=await auditCount(),allowed=state==='valid'&&(role==='JEFA'||role==='CAJERO'&&['Transacciones','Turnos'].includes(section));
+        const record=kind==='requested'?recordRequestedExport:recordAuthorizedExport,format=section==='Grafica de transacciones'?'PNG':'EXCEL';
+        const run=()=>record(c,{user:actor},section,format,17);
+        if(!allowed){await assert.rejects(run(),denied);assert.equal(await auditCount(),before);}
+        else{
+          await run();assert.equal(await auditCount(),before+1);
+          const event=(await c.query('select datos_nuevos from temo.bitacora where id_usuario=$1 order by numero_auditoria desc limit 1',[actor.id])).rows[0].datos_nuevos;
+          assert.equal(event.apartado,section);assert.equal(event.formato,format);
+          assert.equal(event[kind==='requested'?'filas_declaradas':'filas_verificadas'],17);
+          assert.equal(event[kind==='requested'?'filas_verificadas':'filas_declaradas'],undefined);
+        }
+      }finally{await c.query('rollback to savepoint export_matrix');await c.query('release savepoint export_matrix');}
     });
     await t.test('audits record verified vs declared counts without row contents or secrets',async()=>{
       await recordRequestedExport(c,{user:actors.JEFA},'Usuarios','PDF',7);

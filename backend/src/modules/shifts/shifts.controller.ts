@@ -1,3 +1,4 @@
+import { reportSignal } from '../../common/report-disconnect';
 import { BadRequestException, Body, Controller, Get, Param, Post, Put, Query, Req, UseGuards, UsePipes } from '@nestjs/common';
 import { ShiftsRouteGuard } from './shifts-route.guard';
 import { RecordIdPipe } from '../../common/record-id.pipe';
@@ -81,7 +82,7 @@ export class ShiftsController {
     const dates = parseDashboardQuery(query ?? {
       ...(from === undefined ? {} : {from}), ...(to === undefined ? {} : {to}), ...(day === undefined ? {} : {day}),
     });
-    return this.shifts.dashboard(request.user, dates.from, dates.to, dates.day);
+    return this.shifts.dashboard(request.user, dates.from, dates.to, dates.day, reportSignal(request));
   }
 
   @Get('current')
@@ -100,8 +101,14 @@ export class ShiftsController {
   }
 
   @Post('notifications/:id/acknowledge')
-  acknowledge(@Param('id') id: string, @Req() request: AuthenticatedRequest) {
-    return this.shifts.acknowledgeNotification(id, request.user);
+  acknowledge(@Param('id') id: string, @Req() request: AuthenticatedRequest, @Body() body?: unknown) {
+    const input = z.strictObject({ ids: z.array(z.uuid()).min(1).max(200).optional() }).safeParse(body === undefined ? {} : body);
+    if (!input.success) throw new BadRequestException('Resumen de avisos inválido.');
+    const ids = input.data.ids;
+    if (ids && (ids[0] !== id || new Set(ids.map(value => value.toLowerCase())).size !== ids.length)) {
+      throw new BadRequestException('Resumen de avisos inválido.');
+    }
+    return this.shifts.acknowledgeNotification(id, request.user, ids);
   }
 
   @Get(':id')

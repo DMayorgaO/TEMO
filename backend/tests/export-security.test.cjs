@@ -1,3 +1,4 @@
+const transactional = db => ({...db, transaction: work => work(db)});
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { of, Subject, lastValueFrom, throwError } = require('rxjs');
@@ -23,20 +24,22 @@ test('export selection rejects forged identities, SQL, duplicate IDs and oversiz
 
 test('authorized dataset preserves selected order, records verified count, fails closed', async () => {
   const calls = [];
-  const db = { query: async (...args) => {calls.push(args);return {rowCount:1};} };
+  const db = transactional({ query: async (...args) => {calls.push(args);return {rowCount:1};} });
   const rows = [{ id: first, name: '=1+1' }, { id: second, name: 'private' }];
   assert.deepEqual(await authorizedExport(db, request, 'Usuarios', { format: 'EXCEL', ids: [second, first] }, rows, r => r.id), [rows[1], rows[0]]);
   assert.deepEqual(calls[0][1], [actor, 'EXCEL', 'Usuarios', 2, '127.0.0.1','JEFA',1]);
   assert.ok(!JSON.stringify(calls).includes('private'));
   await assert.rejects(authorizedExport(db, request, 'Usuarios', { format: 'PDF', ids: [actor] }, rows, r => r.id), e => e.getStatus() === 403);
-  assert.equal(calls.length, 1);
-  await assert.rejects(authorizedExport({ query: async () => { throw new Error('database unavailable'); } }, request,
+  assert.equal(calls.length, 2);
+  assert.match(calls[1][0], /usuario_mfa/);
+  assert.deepEqual(calls[1][1], [actor]);
+  await assert.rejects(authorizedExport(transactional({ query: async () => { throw new Error('database unavailable'); } }), request,
     'Usuarios', { format: 'PDF', ids: [first] }, rows, r => r.id), /database unavailable/);
 });
 
 test('catalog export denies cashier, unsupported resources and uses allowlisted fresh data', async () => {
   const calls = [];
-  const controller = new CatalogsController({ query: async (...args) => { calls.push(args); return { rowCount:1,rows: [{ id: first, usuario: 'fresh' }] }; } }, {});
+  const controller = new CatalogsController(transactional({ query: async (...args) => { calls.push(args); return { rowCount:1,rows: [{ id: first, usuario: 'fresh' }] }; } }), {});
   const body = { format: 'EXCEL', ids: [first] };
   await assert.rejects(controller.exportRows('users', body, { user: { id: actor, roleCode: 'CAJERO' } }), e => e.getStatus() === 403);
   for (const resource of ['__proto__', 'constructor', 'tokens', 'reports']) {
@@ -51,7 +54,7 @@ test('catalog export denies cashier, unsupported resources and uses allowlisted 
 
 test('transaction and shift exports bind scope and identifiers in SQL', async () => {
   const calls = [];
-  const db = { query: async (...args) => { calls.push(args); return { rowCount:1,rows: [{ database_id: first }] }; } };
+  const db = transactional({ query: async (...args) => { calls.push(args); return { rowCount:1,rows: [{ database_id: first }] }; } });
   const cashier = { user: { id: actor, roleCode: 'CAJERO',sessionVersion:1 } };
   const transactions = new TransactionsController(db, { applyHistoricalRows: async rows => rows });
   await transactions.exportRows({ format: 'PDF', ids: [first] }, cashier);
@@ -77,7 +80,7 @@ test('PNG export validates dates and role, counts server data, not client claims
     assert.throws(() => controller.exportDashboard(body, request), e => e.getStatus() === 400);
   }
   const calls = [];
-  const service = new ShiftsService({ query: async (...args) => {calls.push(args);return {rowCount:1};} });
+  const service = new ShiftsService(transactional({ query: async (...args) => {calls.push(args);return {rowCount:1};} }));
   service.dashboard = async () => ({ counts: [{ day: '2026-10-08' }, { day: '2026-10-08' }] });
   await assert.rejects(service.exportDashboard({ user: { id: actor, roleCode: 'CAJERO' } }), e => e.getStatus() === 403);
   await service.exportDashboard(request);
@@ -112,8 +115,10 @@ test('preview: server exports match scoped reads, reject foreign IDs, never incl
   await client.connect();
   try {
     await client.query('begin');
+    client.transaction=async work=>{await client.query('savepoint export_attempt');try{const result=await work(client);await client.query('release savepoint export_attempt');return result;}catch(e){await client.query('rollback to savepoint export_attempt');await client.query('release savepoint export_attempt');throw e;}};
     const admin = (await client.query("select u.id_usuario as id,u.version_sesion as \"sessionVersion\" from temo.usuarios u join temo.roles r using(id_rol) where r.codigo='JEFA' and u.estado='ACTIVO' and not u.debe_cambiar_contrasena limit 1")).rows[0];
     const cashier = (await client.query("select u.id_usuario as id,u.version_sesion as \"sessionVersion\" from temo.usuarios u join temo.roles r using(id_rol) where r.codigo='CAJERO' and u.estado='ACTIVO' and not u.debe_cambiar_contrasena limit 1")).rows[0];
+    await client.query("insert into temo.usuario_mfa(id_usuario,secreto_cifrado) values($1,'synthetic-not-otp') on conflict do nothing",[admin.id]);
     const catalog = new CatalogsController(client, {});
     const context = { user: { ...admin, roleCode: 'JEFA' } };
     const users = await catalog.exportRows('users', { format: 'EXCEL', ids: [admin.id] }, context);

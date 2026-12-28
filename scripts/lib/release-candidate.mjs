@@ -22,10 +22,23 @@ export async function releaseManifest(root,secrets=[]){
  const index=[];
  const tracked=git(root,['ls-files','--stage','-z']).split('\0').filter(Boolean).map(line=>{const [meta,file]=line.split('\t');if(!/^100(644|755) /.test(meta))throw Error('Entrada Git no regular: '+file);index.push({path:file,mode:meta.split(' ')[0],oid:meta.split(' ')[1]});return file;});
  const untracked=git(root,['ls-files','--others','--exclude-standard','-z']).split('\0').filter(Boolean);
- for(const entry of index){
-  assertReleasePath(entry.path);
-  const bytes=execFileSync('git',['cat-file','blob',entry.oid],{cwd:root,maxBuffer:20*1024*1024,stdio:['ignore','pipe','pipe']});
-  assertReleaseContent(entry.path,bytes,secrets);
+ // Read exact index blobs in bounded batches, including content hidden by unstaged edits.
+ for(let start=0;start<index.length;start+=32){
+  const group=index.slice(start,start+32);
+  for(const entry of group)assertReleasePath(entry.path);
+  const batch=execFileSync('git',['cat-file','--batch'],{cwd:root,maxBuffer:64*1024*1024,
+    input:group.map(e=>e.oid+'\n').join(''),stdio:['pipe','pipe','pipe']});
+  let offset=0;
+  for(const entry of group){
+   const end=batch.indexOf(10,offset);
+   const header=batch.toString('ascii',offset,end).split(' ');
+   const size=Number(header[2]);
+   if(end<offset||header.length!==3||header[0]!==entry.oid||header[1]!=='blob'||
+     !Number.isSafeInteger(size)||size<0||size>20*1024*1024||batch[end+1+size]!==10)throw Error('Blob Git inválido');
+   assertReleaseContent(entry.path,batch.subarray(end+1,end+1+size),secrets);
+   offset=end+size+2;
+  }
+  if(offset!==batch.length)throw Error('Contenido Git inesperado');
  }
  const files=[];const deleted=[];
  for(const file of [...new Set([...tracked,...untracked])].sort()){

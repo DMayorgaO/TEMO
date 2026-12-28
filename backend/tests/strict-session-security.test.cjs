@@ -31,11 +31,17 @@ test('valid financial identity uses exact version and locks; database denial pre
     for (const sessionVersion of [0, 2147483647]) {
       let calls = 0;
       await validateFinancialActor({ query: async (sql, args) => {
-        calls++; assert.deepEqual(args, [actor.id, roleCode, sessionVersion]);
+        calls++;
+        if (sql.includes('usuario_mfa')) {
+          assert.equal(roleCode, 'JEFA'); assert.equal(calls, 2);
+          assert.deepEqual(args, [actor.id]); assert.match(sql, /for share/);
+          return { rowCount: 1 };
+        }
+        assert.deepEqual(args, [actor.id, roleCode, sessionVersion]);
         assert.match(sql, /u\.version_sesion=\$3/); assert.match(sql, /for share of u,r/);
         assert.ok(!sql.includes('is null or')); return { rowCount: 1 };
       } }, { ...actor, roleCode, sessionVersion }, [roleCode]);
-      assert.equal(calls, 1);
+      assert.equal(calls, roleCode === 'JEFA' ? 2 : 1);
     }
   }
   await assert.rejects(financialRequest({ query: async () => ({ rowCount: 0 }) }, {

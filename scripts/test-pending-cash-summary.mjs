@@ -1,3 +1,4 @@
+import { verifiedTestDatabase } from './verified-test-database.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import pg from 'pg';
@@ -11,7 +12,8 @@ const tables = {
   monedas: 'id_moneda text, codigo text',
   transacciones: 'id_transaccion text, id_turno text, estado text',
   transacciones_montos: 'id_transaccion text, id_moneda text, direccion text, medio text, monto numeric',
-  abonos_pendientes: 'id_pendiente text, id_turno_aplicacion text, id_moneda text, monto numeric, observaciones text',
+  arqueos: 'id_abono_pendiente text, tipo text',
+  abonos_pendientes: 'id_abono text, id_lote_liquidacion text, id_transaccion text, id_pendiente text, id_turno_aplicacion text, id_moneda text, monto numeric, observaciones text',
   pagos_pendientes: 'id_pendiente text, id_transaccion text, id_moneda text, tipo text, estado text, saldo_pendiente numeric',
   movimientos_efectivo: 'id_turno text, id_moneda text, id_abono_pendiente text, direccion text, monto numeric, es_reverso boolean',
   transferencias: 'id_turno text, id_moneda text, direccion text, monto numeric, tipo text, estado text',
@@ -40,18 +42,28 @@ compensation.abonos_pendientes = [{
   id_pendiente: 'pending', id_turno_aplicacion: 'shift', id_moneda: 'nio', monto: 180,
   observaciones: 'Compensación con saldo a favor de una transacción en curso',
 }];
-const received = base();
+// Current summary recognizes a nominal payment by its source transaction and count.
+function settled(amount, currency, incoming) {
+  const data=base();
+  data.pagos_pendientes=[{id_pendiente:'pending',id_transaccion:'origin',id_moneda:currency,
+    tipo:incoming?'POR_COBRAR':'POR_PAGAR',estado:'PAGADO',saldo_pendiente:0}];
+  data.abonos_pendientes=[{id_abono:'payment',id_pendiente:'pending',id_transaccion:'origin',
+    id_turno_aplicacion:'shift',id_moneda:currency,monto:amount}];
+  data.arqueos=[{id_abono_pendiente:'payment',tipo:incoming?'PENDIENTE_RECIBIDO':'PENDIENTE_ENTREGADO'}];
+  return data;
+}
+const received = settled(180,'nio',true);
 received.movimientos_efectivo = [cash(200), cash(20, 'SALE')];
-const paid = base();
+const paid = settled(180,'nio',false);
 paid.movimientos_efectivo = [cash(180, 'SALE')];
-const dollars = base();
+const dollars = settled(10,'usd',true);
 dollars.movimientos_efectivo = [cash(10, 'ENTRA', 'usd'), cash(5, 'SALE')];
-const digital = base();
-digital.abonos_pendientes = [{ id_pendiente: 'pending', id_turno_aplicacion: 'shift', id_moneda: 'nio', monto: 180, observaciones: 'Liquidacion digital' }];
-digital.pagos_pendientes = compensation.pagos_pendientes;
+const digital = settled(180,'nio',true);
+digital.arqueos=[];
+digital.abonos_pendientes[0].observaciones='Liquidacion digital';
 
 assert.ok(process.env.TEMO_TEST_DATABASE_URL, 'Set TEMO_TEST_DATABASE_URL to a PostgreSQL connection');
-const client = new pg.Client({ connectionString: process.env.TEMO_TEST_DATABASE_URL, ssl: { rejectUnauthorized: false } });
+const client = new pg.Client(verifiedTestDatabase(process.env.TEMO_TEST_DATABASE_URL));
 await client.connect();
 try {
   await client.query('begin read only');
@@ -59,7 +71,7 @@ try {
     ['380 withdrawal + 180 compensation + 200 deposit', compensation, 0, 0],
     ['cash receipt with change counted once', received, 180, 0],
     ['cash payout', paid, -180, 0],
-    ['USD cash with NIO change', dollars, -5, 10],
+    ['USD debt stays nominal despite physical NIO change', dollars, 0, 10],
     ['digital settlement without physical cash', digital, 0, 0],
   ]) {
     const result = await client.query(`with ${ctes} ${sql}`, ['shift', JSON.stringify(fixture)]);

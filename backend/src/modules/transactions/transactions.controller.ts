@@ -1,4 +1,8 @@
-import { UseGuards } from '@nestjs/common';
+import {administrativePayment} from './administrative-payment';
+import { reportSignal } from '../../common/report-disconnect';
+import { readPendingPage } from './pending-table.query';
+import { BatchDraftGateway } from './batch-draft-gateway';
+import { UseGuards, Optional, Header, ServiceUnavailableException } from '@nestjs/common';
 import { FinancialRouteGuard } from '../../common/financial-route.guard';
 import {
   BadRequestException,
@@ -37,11 +41,33 @@ export class TransactionsController {
   constructor(
     private readonly db: DatabaseService,
     private readonly transactions: TransactionsService,
+    @Optional() private readonly drafts?: BatchDraftGateway,
   ) {}
+
+  @Post('payment-draft')
+  @Header('Cache-Control','no-store')
+  paymentDraft(@Body() body:unknown,@Req() request:{user:AuthenticatedUser}){
+    if(!this.drafts)throw new ServiceUnavailableException();
+    return this.drafts.payment(request.user,body);
+  }
+
+  @Post('edit-draft')
+  @Header('Cache-Control','no-store')
+  editGroupDraft(@Body() body:unknown,@Req() request:{user:AuthenticatedUser}){
+    if(!this.drafts)throw new ServiceUnavailableException();
+    return this.drafts.handle(request.user,body,false,this.transactions.authorizeGroupDraft.bind(this.transactions));
+  }
+
+  @Post('batch-draft')
+  @Header('Cache-Control','no-store')
+  batchDraft(@Body() body: unknown, @Req() request: {user:AuthenticatedUser}) {
+    if (!this.drafts) throw new ServiceUnavailableException();
+    return this.drafts.handle(request.user,body);
+  }
 
   @Get('table')
   table(@Query() query: unknown, @Req() request: { user: AuthenticatedUser }) {
-    return readTransactionTable(this.db, request.user, query);
+    return readTransactionTable(this.db, request.user, query, false, reportSignal(request));
   }
 
   @Post('export-filtered')
@@ -180,10 +206,10 @@ export class TransactionsController {
        and ($5::uuid[] is null or t.id_transaccion = any($5::uuid[]))
        order by t.fecha_transaccion desc, t.id_transaccion desc
        limit $1 offset $2`,
-      [safeLimit, safeOffset, request.user.roleCode, request.user.id, selectedIds ?? null],
+      [safeLimit, safeOffset, request.user.roleCode, request.user.id, selectedIds ?? null], reportSignal(request),
     );
 
-    return this.transactions.applyHistoricalRows(result.rows);
+    return this.transactions.applyHistoricalRows(result.rows, reportSignal(request));
   }
 
   @Put(':id')
@@ -236,9 +262,10 @@ export class TransactionsController {
   }
 
   @Get('pending')
-  pending(@Req() request: { user: AuthenticatedUser }) {
+  pending(@Req() request: { user: AuthenticatedUser }, @Query() query?: Record<string, unknown>) {
+    if (query && Object.keys(query).length) return readPendingPage(this.db,request.user,query,reportSignal(request));
     requireTransactionReader(request.user);
-    return this.transactions.listPending(request.user);
+    return this.transactions.listPending(request.user,reportSignal(request));
   }
 
   @Get('pending/:id/payments')
@@ -287,7 +314,7 @@ export class TransactionsController {
     @Body() body: unknown,
     @Req() request: { user: AuthenticatedUser },
   ) {
-    const parsed = payPendingBatchSchema.safeParse(body);
+    const parsed = payPendingBatchSchema.or(administrativePayment).safeParse(body);
     if (!parsed.success) {
       throw new BadRequestException({
         message: 'Los datos de la liquidacion multiple no son validos.',

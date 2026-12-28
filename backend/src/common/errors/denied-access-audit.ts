@@ -1,3 +1,4 @@
+import { securityAlerts } from '../security-alerts';
 import { isIP } from 'node:net';
 import { Logger } from '@nestjs/common';
 import { captureCounters, CaptureEvent } from './audit-capture-status';
@@ -30,7 +31,7 @@ export class DeniedAccessAudit {
     const key = `${userId.toLowerCase()}|${method}|${route}|${target?.toLowerCase() ?? ''}`;
     if (this.seen.has(key) || this.inFlight.has(key)) { metrics.grouped++; return 'grouped'; }
     if (this.pending >= 10) {
-      metrics.overloaded++; metrics.lastOverloadAt=new Date(now).toISOString();
+      metrics.overloaded++; securityAlerts.observe(`${this.event}_OVERLOAD`); metrics.lastOverloadAt=new Date(now).toISOString();
       this.warn('Registro de accesos saturado; algunos eventos no se persistieron.');
       return 'busy';
     }
@@ -56,7 +57,7 @@ export class DeniedAccessAudit {
       metrics.recorded++;
       return 'recorded';
     } catch {
-      metrics.failed++; metrics.lastFailureAt=new Date().toISOString();
+      metrics.failed++; securityAlerts.observe(`${this.event}_FAILED`); metrics.lastFailureAt=new Date().toISOString();
       this.warn('No se pudo persistir un evento de auditoria de accesos.');
       return 'failed';
     } finally {

@@ -86,3 +86,45 @@
   .admin-report .report-bottom > .report-section:last-child { grid-column: auto; }
   .admin-report .report-section { padding: 8px 3px; }
 }
+
+.report-cash-surplus { color: #17639a; background: #e7f2ff; padding: 3px 7px; border-radius: 8px; }
+.report-cash-shortage { color: #a72d28; background: #fbe0dc; padding: 3px 7px; border-radius: 8px; }
+.report-cash-balanced { color: #0c766a; }
+.report-pending-summary { grid-column: 1 / -1; }
+.report-pending-summary > label { display: inline-flex; align-items: center; gap: 8px; margin: 6px 0 10px; }
+.report-pending-summary > label input[type="checkbox"] { width: 16px; height: 16px; min-height: 0; margin: 0; }
+.report-pending-summary table { min-width: 700px; }
+.report-pending-summary th, .report-pending-summary td { word-break: normal; }
+
+body:has(.transaction-balance-header) .session-warning-global { display: none; }
+
+/* Distribution proposed for the administrator panel: 2 / 3 / 1+2 columns. */
+.admin-report .report-top { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
+.admin-report .report-bottom { grid-template-columns: repeat(3,minmax(0,1fr)); grid-template-areas: "banks cash reconciliation" "lafise pending pending"; align-items: start; }
+.admin-report .report-bank-balances { grid-area: banks; }
+.admin-report .report-cash-differences { grid-area: cash; }
+.admin-report .report-reconciliation { grid-area: reconciliation; }
+.admin-report .report-lafise { grid-area: lafise; }
+.admin-report .report-pending-summary { grid-area: pending; }
+.admin-report .report-pending-summary > .screen-stack > .panel { padding: 0; border: 0; box-shadow: none; }
+.admin-report .report-pending-summary .pending-table { min-width: 660px; table-layout: auto; }
+.admin-report .report-pending-summary .pending-table .selection-column,
+.admin-report .report-pending-summary .pending-table .number-column { width: 28px; }
+.admin-report .report-pending-summary .pending-table td button { text-decoration: none; }
+.admin-report .report-pending-summary .table-wrap { max-height: 360px; overflow: auto; }
+.admin-report .report-pending-summary .table-consolidation { display: flex; flex-wrap: wrap; gap: 8px; }
+.admin-report .report-pending-summary .table-consolidation__group { flex: 1; min-width: 150px; }
+.admin-report .report-pending-summary .table-consolidation__actions { display: flex; flex-wrap: wrap; }
+.admin-report .report-pending-summary .pagination-bar { flex-wrap: wrap; gap: 8px; }
+@media (max-width: 900px) {
+  .admin-report .report-bottom { grid-template-columns: repeat(2,minmax(0,1fr)); grid-template-areas: "banks cash" "lafise reconciliation" "pending pending"; }
+  .admin-report .report-bottom > .report-section:last-child { grid-column: auto; }
+}
+@media (max-width: 700px) {
+  .admin-report .report-top, .admin-report .report-bottom { grid-template-columns: minmax(0,1fr); }
+  .admin-report .report-bottom { grid-template-areas: "banks" "cash" "reconciliation" "lafise" "pending"; }
+}
+
+.admin-report .report-cash-surplus, .admin-report .report-cash-shortage { display: inline-block; }
+.admin-report .report-pending-summary .pending-table .multi-line-cell { white-space: pre-line; }
+.admin-report .report-pending-summary .pending-table th:last-child { white-space: nowrap; }

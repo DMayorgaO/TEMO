@@ -1,3 +1,4 @@
+import { verifiedTestDatabase } from './verified-test-database.mjs';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
@@ -21,7 +22,7 @@ close(preferentialCashAdjustment([], 36.4), 0);
 console.log('PASS: preferential conversions, ordinary cash, USD sale, change and independent groups');
 if (process.env.AUDIT_DB) {
   const { Client } = require('pg');
-  const c = new Client({ connectionString: process.env.AUDIT_DB, ssl: { rejectUnauthorized: false } });
+  const c = new Client(verifiedTestDatabase(process.env.AUDIT_DB));
   await c.connect();
   try {
     await c.query('BEGIN READ ONLY');

@@ -10,6 +10,7 @@ import { AuthenticatedUser } from '../auth/auth.service';
 import { DatabaseService } from '../database/database.service';
 import { validatePasswordForStorage } from '../../common/password-policy';
 import { requireSessionVersion } from '../../common/session-version';
+import { lockAdministrativeMfa } from '../../common/administrative-mfa';
 
 type CatalogPayload = Record<string, unknown>;
 
@@ -265,6 +266,9 @@ export class CatalogsService {
         and not u.debe_cambiar_contrasena and u.version_sesion=$2
       for share of u,r`, [actor.id, version]);
     if (!current.rowCount) throw new ForbiddenException('Su acceso administrativo cambio. Inicie sesion nuevamente.');
+    // Check enrollment after any identity-lock wait, and retain it until the
+    // mutation and mandatory audit finish. Never load the encrypted secret.
+    await lockAdministrativeMfa(client, actor);
   }
 
   async revokeUserSessions(targetId: string, actor: AuthenticatedUser, context: AuditContext = {}) {

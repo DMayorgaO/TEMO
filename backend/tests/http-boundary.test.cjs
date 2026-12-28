@@ -59,7 +59,7 @@ test('HTTP ingress rejects malformed and oversized bodies safely before controll
     let logs = '';
     const child = spawn(process.execPath, [require.resolve('../dist/main.js')], {
       windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env,
-        APP_ENV: 'development', PORT: String(port), BACKEND_PORT: String(port),
+        APP_ENV: 'development', TEMO_DEVELOPMENT_LOOPBACK: '1', PORT: String(port), BACKEND_PORT: String(port),
         DATABASE_URL: 'postgresql://temo_preview@127.0.0.1:55433/temo_preview', DATABASE_SSL: 'false',
         DATABASE_SSL_CA_PATH: '', DATABASE_SSL_CA_BASE64: '', AUTH_SECRET: 'isolated-http-boundary-test-secret-2026',
         MFA_ENCRYPTION_KEY: Buffer.alloc(32, 41).toString('base64'), CORS_ORIGINS: 'http://127.0.0.1:3187',
@@ -114,8 +114,14 @@ test('HTTP ingress rejects malformed and oversized bodies safely before controll
       await new Promise(resolve=>setTimeout(resolve,100));
       assert.equal((await fetch(`${base}/health`)).status,200,'API stays alive after the decoder settles');
       const foreign = await request('/auth/profile-photo', '{', { Origin: 'https://untrusted.invalid' });
-      assert.equal(foreign.status, 400);
+      assert.equal(foreign.status, 403);
       assert.equal(foreign.headers.get('access-control-allow-origin'), null);
+      assert.equal(foreign.headers.get('cache-control'), 'no-store');
+      for (const Origin of ['null', 'http://127.0.0.1:3188', 'https://untrusted.invalid']) {
+        const denied = await fetch(base + '/health', {method:'OPTIONS', headers:{Origin, 'Access-Control-Request-Method':'GET'}});
+        assert.equal(denied.status,403);
+        assert.equal(denied.headers.get('access-control-allow-origin'),null);
+      }
       const preflight = await fetch(`${base}/auth/login`, { method: 'OPTIONS', headers: {
         Origin: 'http://127.0.0.1:3187', 'Access-Control-Request-Method': 'POST' } });
       assert.equal(preflight.status, 204);

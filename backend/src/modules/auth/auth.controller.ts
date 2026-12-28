@@ -1,6 +1,7 @@
 import { Body, Controller, Get, Post, Req, UseGuards } from '@nestjs/common';
 import { AuthRouteGuard } from './auth-route.guard';
 import { AuthService } from './auth.service';
+import { assertSessionOperationActive } from '../../common/session-operation-scope';
 import { Public } from './public.decorator';
 import { changePasswordSchema, loginSchema, mfaVerifySchema, parseAuthBody, profilePhotoSchema,
   recoveryConfirmSchema, recoveryRequestSchema } from './auth.schemas';
@@ -55,8 +56,13 @@ export class AuthController {
   }
 
   @Get('me')
-  session(@Req() request: HttpRequest) {
-    return this.auth.session(request.user as import('./auth.service').AuthenticatedUser);
+  async session(@Req() request: HttpRequest) {
+    // Read-only boundary: do not apply this post-response expiry check to a
+    // password/photo write that has already committed successfully.
+    assertSessionOperationActive();
+    const result = await this.auth.session(request.user as import('./auth.service').AuthenticatedUser);
+    assertSessionOperationActive();
+    return result;
   }
 
   @Public()

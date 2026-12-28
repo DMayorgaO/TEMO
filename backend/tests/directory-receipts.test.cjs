@@ -8,6 +8,11 @@ test('directory receipts preserve identity, privacy, versions and atomicity in l
  const query=(sql,args)=>{if(failAudit&&sql.includes('insert into temo.bitacora'))throw Error('audit unavailable');if(failReceipt&&sql.includes('insert into temo.solicitudes_financieras'))throw Error('receipt unavailable');return c.query(sql,args);};
  const db={query,transaction:async work=>{const save='directory_receipt_'+(++n);await c.query('savepoint '+save);try{const r=await work({query});await c.query('release savepoint '+save);return r;}catch(e){await c.query('rollback to savepoint '+save);await c.query('release savepoint '+save);throw e;}}};
  try{
+  if(process.env.TEMO_TEST_EXPLICIT_PROFILE==='1'){
+    assert.notEqual(process.env.TEMO_TEST_RESTRICTED_ROLE,'1');
+    const {scopeDatabase,createExplicitPreviewRole}=require('./helpers/explicit-sql-profile.cjs');
+    scopeDatabase(c,db,await createExplicitPreviewRole(c));
+  }
   if(process.env.TEMO_TEST_RESTRICTED_ROLE==='1')await require('./helpers/restricted-role.cjs').useRestrictedPreviewRole(c);
   const actor=(await c.query(`insert into temo.usuarios(id_rol,nombres,apellidos,usuario,contrasena_hash,estado,debe_cambiar_contrasena)
     select id_rol,'Directory','Receipt',$1,'not-a-login','ACTIVO',false from temo.roles where codigo='CAJERO' returning id_usuario as id,version_sesion as "sessionVersion"`,['receipt_'+randomUUID()])).rows[0];actor.roleCode='CAJERO';

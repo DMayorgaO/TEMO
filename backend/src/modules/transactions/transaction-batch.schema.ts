@@ -96,6 +96,7 @@ export const createTransactionBatchSchema = z
 
 export const payPendingSchema = z
   .object({
+    paymentVersion:z.string().regex(/^[a-f0-9]{64}$/).optional(),
     requestId: z.string().uuid().optional(),
     rates: ratesSchema,
     settlement: settlementSchema,
@@ -105,6 +106,7 @@ export const payPendingSchema = z
 // Valida una liquidacion total de varios pendientes compatibles.
 export const payPendingBatchSchema = z
   .object({
+    paymentVersion:z.string().regex(/^[a-f0-9]{64}$/).optional(),
     requestId: z.string().uuid().optional(),
     pendingIds: z.array(z.string().uuid()).min(1).max(50).refine(ids=>new Set(ids.map(id=>id.toLowerCase())).size===ids.length,'No repita pendientes en la misma liquidacion.'),
     method: z.enum(['EFECTIVO', 'DIGITAL', 'MIXTO']),

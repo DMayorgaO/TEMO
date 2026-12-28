@@ -1,3 +1,4 @@
+import { reportSignal } from '../../common/report-disconnect';
 import { UseGuards } from '@nestjs/common';
 import { FinancialRouteGuard } from '../../common/financial-route.guard';
 import { Controller, Get, Req } from '@nestjs/common';
@@ -12,6 +13,6 @@ export class DollarPurchasesController {
   // Expone el consolidado calculado exclusivamente al usuario autenticado autorizado.
   @Get()
   list(@Req() request: { user: AuthenticatedUser }) {
-    return this.dollarPurchases.list(request.user);
+    return this.dollarPurchases.list(request.user, reportSignal(request));
   }
 }

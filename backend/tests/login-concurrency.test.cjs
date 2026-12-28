@@ -29,6 +29,10 @@ test('session completion fails closed before successful-access audit when identi
   const actor = { id: randomUUID(), roleId: randomUUID(), roleCode: 'CAJERO', username: 'test', sessionVersion: 2 };
   const auth = new AuthService({ transaction: async work => work({ query: async (sql, values) => {
     statements++;
+    if(sql.includes('pg_advisory_xact_lock'))return {rows:[]};
+    if(sql.includes('for update of u')){
+      assert.deepEqual(values,[actor.id,2,'CAJERO',true]);return {rowCount:1,rows:[]};
+    }
     assert.match(sql, /u.version_sesion = \$2/);
     assert.match(sql, /r.estado = 'ACTIVO'/);
     assert.match(sql, /u.bloqueado_hasta <= clock_timestamp\(\)/);
@@ -36,7 +40,7 @@ test('session completion fails closed before successful-access audit when identi
     return { rowCount: 0, rows: [] };
   } }) }, config);
   await assert.rejects(auth.completeLogin(actor, '', ''), e => e.getStatus() === 401);
-  assert.equal(statements, 1);
+  assert.equal(statements, 3);
 });
 
 test('preview: concurrent login checks persist exact lockout and refuse stale session completion',

@@ -1,8 +1,11 @@
+import { securityAlerts } from '../../common/security-alerts';
 import { createHmac, randomInt, timingSafeEqual } from 'node:crypto';
 import { BadRequestException, HttpException, HttpStatus, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PoolClient, QueryResultRow } from 'pg';
 import { requireSessionVersion } from '../../common/session-version';
+import { bindVerifiedSessionExpiry } from '../../common/session-operation-scope';
+import { lockAdministrativeMfa } from '../../common/administrative-mfa';
 import { DatabaseService } from '../database/database.service';
 import { MfaService } from './mfa.service';
 import { validatePasswordForStorage } from '../../common/password-policy';
@@ -11,6 +14,7 @@ type AuthUserRow = QueryResultRow & {
   id: string; role_id: string; role_code: string; role_name: string;
   full_name: string; username: string; must_change_password: boolean;
   session_version: number; profile_photo?: string | null;
+  permission_codes?: string[];
   blocked?: boolean;
 };
 type AccessTokenPayload = { sub: string; username: string; version: number; iat: number; exp: number; mfa?: boolean };
@@ -34,11 +38,22 @@ export class AuthService {
   constructor(private readonly db: DatabaseService, config: ConfigService, private readonly mfa: MfaService) {
     this.secret = config.get<string>('AUTH_SECRET')?.trim() ?? '';
     if (this.secret.length < 32) throw new Error('AUTH_SECRET debe contener al menos 32 caracteres.');
-    const configuredHours = Number(config.get<string>('AUTH_TOKEN_HOURS', '8'));
-    const tokenHours = Number.isFinite(configuredHours) ? Math.max(1, Math.min(configuredHours, 24)) : 8;
+    const configuredHours = Number(config.get<string>('AUTH_TOKEN_HOURS', '13'));
+    const tokenHours = Number.isFinite(configuredHours) ? Math.max(1, Math.min(configuredHours, 24)) : 13;
     this.tokenLifetimeSeconds = tokenHours * 60 * 60;
     this.resendApiKey = config.get<string>('RESEND_API_KEY', '').trim();
     this.passwordResetEmailFrom = config.get<string>('PASSWORD_RESET_EMAIL_FROM', '').trim();
+  }
+
+  // Solo un buzón simple, sin listas, nombres de presentación ni cabeceras.
+  private singleRecoveryMailbox(value: string): boolean {
+    if (typeof value !== 'string' || value.length > 160) return false;
+    const [local, domain, extra] = value.split('@');
+    return extra === undefined && !!local && local.length <= 64 && !!domain
+      && /^[a-z0-9!#$%&'*+/=?^_{|}~.-]+$/i.test(local)
+      && !local.startsWith('.') && !local.endsWith('.') && !local.includes('..')
+      && domain.includes('.') && domain.split('.').every(label =>
+        /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label));
   }
 
   // Genera y envía un código sólo para cuentas activas con rol Administrador y correo registrado.
@@ -55,7 +70,7 @@ export class AuthService {
       [normalizedIdentifier],
     );
     const target = result.rows[0];
-    if (result.rows.length !== 1) return genericResponse;
+    if (result.rows.length !== 1 || !this.singleRecoveryMailbox(target.email)) return genericResponse;
 
     const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
     const codeHash = this.hashRecoveryCode(target.id, code, target.session_version, target.email);
@@ -127,7 +142,7 @@ export class AuthService {
         where (lower(u.usuario)=$1 or lower(u.correo)=$1)
           and u.estado='ACTIVO' and r.estado='ACTIVO' and r.codigo='JEFA'
           and nullif(trim(u.correo),'') is not null limit 2 for update of u for share of r`, [normalizedIdentifier]);
-      if (identities.rows.length !== 1) throw new BadRequestException('El código venció o no es válido. Solicite uno nuevo.');
+      if (identities.rows.length !== 1 || !this.singleRecoveryMailbox(identities.rows[0].email)) throw new BadRequestException('El código venció o no es válido. Solicite uno nuevo.');
       // Transaction-start time may predate a lock wait; expiration must use wall time.
       const result = await client.query<QueryResultRow & { recovery_id: string; user_id: string; code_hash: string }>(
         `select rc.id_recuperacion as recovery_id, u.id_usuario as user_id, rc.codigo_hash as code_hash
@@ -221,6 +236,7 @@ export class AuthService {
       return { userRow, valid };
     });
     // Throw after committing so failure counters and attempted-access records survive.
+    if (!checked.valid || !checked.userRow || checked.userRow.blocked) securityAlerts.observe('LOGIN_REJECTED');
     if (checked.userRow?.blocked) {
       throw new HttpException('Acceso bloqueado temporalmente. Intente nuevamente en 15 minutos.', HttpStatus.TOO_MANY_REQUESTS);
     }
@@ -243,8 +259,12 @@ export class AuthService {
   }
 
   private async completeLogin(user: AuthenticatedUser, safeIp: string, safeAgent: string) {
-    const token = this.issueToken(user);
     await this.db.transaction(async (client) => {
+      // Revalidate after password/MFA verification, retaining identity and MFA
+      // until the successful-login records commit. Mandatory password changes
+      // still need a basic session in order to finish the required change.
+      await this.lockSessionMutation(client, user, true);
+      await lockAdministrativeMfa(client, user);
       const current = await client.query(
         `update temo.usuarios u set ultimo_acceso = clock_timestamp(), intentos_fallidos = 0,
          bloqueado_hasta = null from temo.roles r
@@ -269,14 +289,15 @@ export class AuthService {
       );
       await client.query(`delete from temo.intentos_inicio_sesion where fecha_creacion < clock_timestamp() - interval '90 days'`);
     });
-    return { token, expiresIn: this.tokenLifetimeSeconds, user };
+    return { token: this.issueToken(user), expiresIn: this.tokenLifetimeSeconds, user };
   }
 
   async changePassword(user: AuthenticatedUser, currentPassword: string, newPassword: string, ip: string, userAgent: string) {
     this.validateNewPassword(newPassword);
     if (!currentPassword) throw new BadRequestException('Ingrese la contrasena actual.');
     const changed = await this.db.transaction(async (client) => {
-      await client.query('select pg_advisory_xact_lock(741260810)');
+      await this.lockSessionMutation(client, user, true);
+      await lockAdministrativeMfa(client, user);
       const result = await client.query<AuthUserRow>(
         `update temo.usuarios set contrasena_hash = crypt($3, gen_salt('bf', 12)),
              debe_cambiar_contrasena = false, contrasena_modificada_en = now(),
@@ -301,7 +322,7 @@ export class AuthService {
       );
       return row;
     });
-    const refreshed = await this.loadUser(changed.id, changed.username);
+    const refreshed = await this.loadUser(changed.id, changed.username, true, undefined, true);
     if (refreshed.roleCode !== user.roleCode || refreshed.sessionVersion !== user.sessionVersion + 1) {
       throw new UnauthorizedException('El acceso cambio durante la operacion. Inicie sesion nuevamente.');
     }
@@ -319,6 +340,7 @@ export class AuthService {
     }
     await this.db.transaction(async (client) => {
       await this.lockSessionMutation(client, user);
+      await lockAdministrativeMfa(client, user);
       await client.query(
         `update temo.usuarios set foto_perfil = $2, fecha_modificacion = now()
          where id_usuario = $1`,
@@ -352,19 +374,20 @@ export class AuthService {
 
   async validateAccessToken(token: string) {
     const payload = this.verifyToken(token);
-    const user = await this.loadUser(payload.sub, payload.username, false);
+    const user = await this.loadUser(payload.sub, payload.username, false, payload);
     if (user.sessionVersion !== payload.version) throw new UnauthorizedException('La sesion ya no es valida. Inicie sesion nuevamente.');
     if (user.roleCode === 'JEFA') {
       if (payload.mfa !== true) throw new UnauthorizedException('Complete la verificacion en dos pasos.');
-      const enabled = await this.db.query(`select 1 from temo.usuario_mfa where id_usuario=$1`, [user.id]);
-      if (!enabled.rowCount) throw new UnauthorizedException('Complete la verificacion en dos pasos.');
     }
+    // A valid token at entry can expire while waiting for the pool or SQL.
+    if (payload.exp <= Math.floor(Date.now() / 1000)) throw new UnauthorizedException('La sesion vencio. Inicie sesion nuevamente.');
+    bindVerifiedSessionExpiry(payload.exp);
     return user;
   }
 
   async session(user: AuthenticatedUser) {
     requireSessionVersion(user.sessionVersion);
-    const current = await this.loadUser(user.id, user.username);
+    const current = await this.loadUser(user.id, user.username, true, undefined, true);
     if (current.sessionVersion !== user.sessionVersion || current.roleCode !== user.roleCode) {
       throw new UnauthorizedException('La sesion ya no es valida. Inicie sesion nuevamente.');
     }
@@ -386,30 +409,38 @@ export class AuthService {
     if (!result.rowCount) throw new UnauthorizedException('La sesion ya no es valida. Inicie sesion nuevamente.');
   }
 
-  private async loadUser(id: string, username: string, includePhoto = true) {
+  private async loadUser(id: string, username: string, includePhoto = true, token?: AccessTokenPayload, requireMfa = false) {
     const result = await this.db.query<AuthUserRow>(
       `select u.id_usuario as id, u.id_rol as role_id, r.codigo as role_code,
               r.nombre as role_name, u.nombre_completo as full_name, u.usuario as username,
               u.debe_cambiar_contrasena as must_change_password, u.version_sesion as session_version,
-              ${includePhoto ? 'u.foto_perfil' : 'null::text'} as profile_photo
+              ${includePhoto ? 'u.foto_perfil' : 'null::text'} as profile_photo,
+              array(select p.codigo from temo.roles_permisos rp
+                join temo.permisos p on p.id_permiso=rp.id_permiso
+                where rp.id_rol=u.id_rol and p.estado='ACTIVO' order by p.codigo) as permission_codes
        from temo.usuarios u join temo.roles r on r.id_rol = u.id_rol
-       where u.id_usuario = $1 and u.usuario = $2 and u.estado = 'ACTIVO' and r.estado = 'ACTIVO' limit 1`,
-      [id, username],
+       where u.id_usuario = $1 and u.usuario = $2 and u.estado = 'ACTIVO' and r.estado = 'ACTIVO'
+         ${requireMfa ? "and (r.codigo<>'JEFA' or exists(select 1 from temo.usuario_mfa mfa where mfa.id_usuario=u.id_usuario))" : ''}
+         ${token ? `and u.version_sesion=$3::integer
+           and (r.codigo<>'JEFA' or ($4::boolean and exists(
+             select 1 from temo.usuario_mfa mfa where mfa.id_usuario=u.id_usuario)))` : ''}
+       limit 1`,
+      token ? [id, username, token.version, token.mfa === true] : [id, username],
     );
     if (!result.rows[0]) throw new UnauthorizedException('La sesion ya no es valida.');
     return this.buildAuthenticatedUser(result.rows[0]);
   }
 
   private async buildAuthenticatedUser(row: AuthUserRow): Promise<AuthenticatedUser> {
-    const permissions = await this.db.query<QueryResultRow & { code: string }>(
+    const permissions = row.permission_codes ?? (await this.db.query<QueryResultRow & { code: string }>(
       `select p.codigo as code from temo.roles_permisos rp
        join temo.permisos p on p.id_permiso = rp.id_permiso
        where rp.id_rol = $1 and p.estado = 'ACTIVO' order by p.codigo`, [row.role_id],
-    );
+    )).rows.map(item => item.code);
     return {
       id: row.id, fullName: row.full_name, username: row.username, roleId: row.role_id,
       roleCode: row.role_code, roleName: row.role_code === 'JEFA' ? 'Administrador' : row.role_name,
-      permissions: permissions.rows.map((item) => item.code),
+      permissions,
       mustChangePassword: Boolean(row.must_change_password), sessionVersion: Number(row.session_version),
       profilePhoto: row.profile_photo ?? null,
     };
@@ -436,6 +467,7 @@ export class AuthService {
 
   // Entrega el código mediante Resend usando únicamente variables protegidas de Render.
   private async sendRecoveryEmail(email: string, fullName: string, code: string) {
+    if (!this.singleRecoveryMailbox(email)) throw new Error('Destinatario de recuperación inválido.');
     if (!this.resendApiKey || !this.passwordResetEmailFrom) {
       throw new Error('El servicio de correo no está configurado.');
     }
@@ -451,7 +483,8 @@ export class AuthService {
         from: this.passwordResetEmailFrom,
         to: [email],
         subject: 'Código de recuperación de TEMO',
-        html: `<div style="font-family:Arial,sans-serif;color:#102a33;max-width:520px"><h2>Recuperación de TEMO</h2><p>Hola ${this.escapeHtml(fullName)},</p><p>Use este código para restablecer su contraseña:</p><p style="font-size:28px;font-weight:700;letter-spacing:4px;color:#137f75">${code}</p><p>El código vence en 10 minutos. Si no solicitó este cambio, puede ignorar el mensaje.</p></div>`,
+        text: 'Código de recuperación de TEMO: ' + code + '. Vence en 10 minutos. Use solo el código más reciente. Nunca lo comparta. Si no solicitó el cambio, ignore este mensaje.',
+        html: `<div style="font-family:Arial,sans-serif;color:#102a33;max-width:520px"><h2>Recuperación de TEMO</h2><p>Hola ${this.escapeHtml(fullName)},</p><p>Use este código para restablecer su contraseña:</p><p style="font-size:28px;font-weight:700;letter-spacing:4px;color:#137f75">${code}</p><p>El código vence en 10 minutos. Use solo el código más reciente. Nunca lo comparta. Si no solicitó este cambio, puede ignorar el mensaje.</p></div>`,
       }),
     });
     if (!response.ok) {

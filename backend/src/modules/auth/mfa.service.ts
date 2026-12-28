@@ -1,3 +1,4 @@
+import { rotateRecoveredSession } from './recovery-drafts';
 import { createHash, randomBytes } from 'node:crypto';
 import { Injectable, ServiceUnavailableException, UnauthorizedException, HttpException, HttpStatus, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -10,9 +11,11 @@ import { requireSessionVersion } from '../../common/session-version';
 @Injectable()
 export class MfaService implements OnModuleInit {
   private readonly vault: MfaSecretVault | null;
+  private readonly draftKey?: string;
   private readonly production: boolean;
   constructor(private readonly db: DatabaseService, config: ConfigService) {
     const key = config.get<string>('MFA_ENCRYPTION_KEY', '').trim();
+    this.draftKey=config.get<string>('BATCH_DRAFT_KEY');
     this.production = config.get<string>('APP_ENV', 'development') === 'production';
     if (this.production && !key) throw new Error('Configure MFA_ENCRYPTION_KEY antes de desplegar la API.');
     this.vault = key ? new MfaSecretVault(key) : null;
@@ -109,6 +112,8 @@ export class MfaService implements OnModuleInit {
         return null;
       }
       const recoveryCodes: string[] = [];
+      const recovered=Boolean(mfa && recoveryCode);
+      if(recovered)await rotateRecoveredSession(client,found.id_usuario,user.version_sesion,this.draftKey);
       if (row.alta) {
         await client.query(`insert into temo.usuario_mfa(id_usuario,secreto_cifrado,ultimo_paso) values($1,$2,$3)`, [found.id_usuario, row.secreto_cifrado, step]);
         for (let index = 0; index < 8; index++) {
@@ -122,7 +127,7 @@ export class MfaService implements OnModuleInit {
       }
       await client.query(`update temo.desafios_mfa set consumido_en=clock_timestamp() where token_hash=$1`, [this.hash(challenge)]);
       await this.audit(client, found.id_usuario, row.alta ? 'MFA_ACTIVADO' : recoveryCode ? 'MFA_RECUPERACION' : 'MFA_VERIFICADO', ip, agent);
-      return { userId: found.id_usuario as string, sessionVersion: user.version_sesion + (row.alta ? 1 : 0), recoveryCodes };
+      return { userId: found.id_usuario as string, sessionVersion: user.version_sesion + (row.alta || recovered ? 1 : 0), recoveryCodes };
     });
     if (!result) throw new UnauthorizedException('Codigo incorrecto, reutilizado o verificacion vencida. Intente con un codigo nuevo o inicie sesion nuevamente.');
     return result;

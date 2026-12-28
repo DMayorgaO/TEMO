@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { PoolClient } from 'pg';
 import { AuthenticatedUser } from '../modules/auth/auth.service';
 import { requireSessionVersion } from './session-version';
+import { lockAdministrativeMfa } from './administrative-mfa';
 
 export async function validateFinancialActor(client: PoolClient, actor: AuthenticatedUser, roles: string[]) {
   if(!roles.includes(actor.roleCode)||actor.mustChangePassword)throw new ForbiddenException('Su perfil no permite esta operacion financiera.');
@@ -12,6 +13,7 @@ export async function validateFinancialActor(client: PoolClient, actor: Authenti
       and not u.debe_cambiar_contrasena and u.version_sesion=$3
     for share of u,r`,[actor.id,actor.roleCode,version]);
   if(!current.rowCount)throw new ForbiddenException('La sesion o los permisos cambiaron. Inicie sesion nuevamente.');
+  await lockAdministrativeMfa(client, actor);
 }
 
 export async function financialRequest<T>(client: PoolClient,

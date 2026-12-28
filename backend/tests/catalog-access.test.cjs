@@ -193,6 +193,13 @@ test('HTTP: anonymous is denied, cashier restricted, administrator allowed', { s
           body: JSON.stringify({ challenge, recoveryCode: session.recoveryCodes[1] }),
         })));
         assert.deepEqual(concurrent.map(response => response.status).sort(), [201, 401]);
+        // Recovery revokes the enrollment session. Exercise authorization with the new one.
+        const oldToken = session.token ?? session.accessToken;
+        assert.ok(oldToken);
+        assert.equal((await fetch(`${base}/auth/me`, {
+          headers: { Authorization: `Bearer ${oldToken}` },
+        })).status, 401);
+        session = await concurrent.find(response => response.status === 201).json();
       }
       const token = session.token ?? session.accessToken;
       assert.ok(token);

@@ -21,7 +21,7 @@ const makeShift=(code=85,state='ABIERTO')=>({database_id:code===85?id:'22222222-
       const context=await browser.newContext({viewport:{width:1366,height:768},timezoneId:'America/Managua'});
       const permissions=['CASH_COUNT','TRANSACTIONS','TRANSFERS','DOLLAR_PURCHASES','PENDING','DASHBOARD','SHIFTS'].map(s=>`VER_${s}`);
       const user={id,fullName:'USUARIO QA LOCAL',roleCode:role,roleName:role,permissions};
-      let shift=makeShift();const closed=makeShift(80,'CERRADO');const writes=[];const errors=[];let failBalance=false,failCash=false,closeNotice=false,noticeTime=new Date().toISOString();
+      let handoverRead=false;let shift=makeShift();const closed=makeShift(80,'CERRADO');const writes=[];const errors=[];let failBalance=false,failCash=false,closeNotice=false,noticeTime=new Date().toISOString();
       await context.addInitScript(user=>{sessionStorage.setItem('temo:auth-token','visual-fixture-not-a-real-session');sessionStorage.setItem('temo:auth-user',JSON.stringify(user));},user);
       await context.route('**/api/**',async route=>{
         const request=route.request(),url=new URL(request.url()),p=url.pathname.replace(/^.*\/api/,'');
@@ -29,8 +29,12 @@ const makeShift=(code=85,state='ABIERTO')=>({database_id:code===85?id:'22222222-
         if(request.method()!=='GET')writes.push({path:p,body:request.postDataJSON()});
         if(p==='/auth/me')body={user};
         else if(p==='/transfers/context')body={shifts:[],accounts:[]};
+        else if(p.endsWith('/acknowledge')){
+          assert.deepEqual(request.postDataJSON().ids,['66666666-6666-4666-8666-666666666666']);
+          handoverRead=true;body={acknowledged:1};
+        }
         else if(p==='/shifts/notifications')body=closeNotice?[{id:'55555555-5555-4555-8555-555555555555',kind:'CLOSE_REQUEST',shift_state:shift.estado,shift_id:id,shift_code:shift.id,cashier:shift.cajero,branch:shift.sucursal,register:shift.caja,created_at:noticeTime,observations:'Revision de prueba'},
-          {id:'66666666-6666-4666-8666-666666666666',kind:'SHIFT_HANDOVER',shift_id:id,shift_code:shift.id,cashier:shift.cajero,branch:shift.sucursal,register:shift.caja,created_at:noticeTime,observations:'Texto legado',handover_sender:'Cajera saliente',handover_receiver:'Cajera entrante',handover_destination:'TUR-000086',handover_mode:'EN_REVISION'}]:[];
+          {id:'66666666-6666-4666-8666-666666666666',kind:'SHIFT_HANDOVER',shift_id:id,shift_code:shift.id,cashier:shift.cajero,branch:shift.sucursal,register:shift.caja,created_at:noticeTime,observations:'Texto legado',handover_sender:'Cajera saliente',handover_receiver:'Cajera entrante',handover_destination:'TUR-000086',handover_mode:'EN_REVISION'}].filter(n=>!handoverRead||n.kind==='CLOSE_REQUEST'):[];
         else if(p==='/shifts/access')body={active:{database_id:id,estado:'ABIERTO',sucursal:shift.sucursal,caja:shift.caja},prepared:null};
         else if(p==='/shifts/dashboard')body={today,tableDay:url.searchParams.get('day')||today,from:today,to:today,counts:[],accounts:[],banks:[],balances:[],lafise:[],reconciliation:[]};
         else if(p==='/shifts')body=[shift,closed];
@@ -174,7 +178,7 @@ const makeShift=(code=85,state='ABIERTO')=>({database_id:code===85?id:'22222222-
         await page.goto(`${baseUrl}/#/dashboard`);
         const button=page.getByRole('button',{name:'Hoy',exact:true});await button.waitFor();
         assert.equal(await button.getAttribute('aria-pressed'),'true');
-        await page.getByLabel('Día de transacciones',{exact:true}).fill('2026-01-01');
+        await page.getByLabel('Fecha general',{exact:true}).fill('2026-01-01');
         assert.equal(await button.getAttribute('aria-pressed'),'false');
         await button.click();
         await page.waitForFunction(()=>document.querySelector('.report-today-button')?.getAttribute('aria-pressed')==='true');
@@ -217,10 +221,22 @@ const makeShift=(code=85,state='ABIERTO')=>({database_id:code===85?id:'22222222-
         await page.screenshot({path:path.join(root,'tmp','closure-handover-summary.png'),fullPage:true,animations:'disabled'});
         await closure.locator('[data-shift-close-observations]').fill('Cuadre comprobado por Administradora');
         await closure.getByRole('button',{name:'Guardar',exact:true}).click();
+        const confirmation=page.locator('.system-dialog-backdrop');
+        await confirmation.getByRole('button',{name:'Cancelar',exact:true}).click();
+        assert.equal(writes.filter(w=>w.path.endsWith('/close')).length,0,'Canceling the warning must not close the shift');
+        await closure.getByRole('button',{name:'Guardar',exact:true}).click();
+        await page.getByRole('button',{name:'Cerrar sin registrar',exact:true}).click();
         await closure.waitFor({state:'hidden'});
         const saved=writes.findLast(w=>w.path.endsWith('/close'));
         assert.equal(saved.body.expectedCloseRequest,shift.closure_version);
         assert.equal(saved.body.observations,'Cuadre comprobado por Administradora');
+        noticeTime=new Date(Date.now()+2000).toISOString();
+        await page.evaluate(()=>window.dispatchEvent(new Event('temo:operational-data-changed')));
+        await page.getByRole('button',{name:'Revisar cierre',exact:true}).click();await closure.waitFor();
+        await closure.getByRole('button',{name:'Agregar cambio',exact:true}).click();
+        await closure.getByRole('button',{name:'Guardar',exact:true}).click();await closure.waitFor({state:'hidden'});
+        assert.equal(await page.getByRole('button',{name:'Cerrar sin registrar',exact:true}).count(),0,'A registered difference must close without the warning');
+        assert.equal(writes.filter(w=>w.path.endsWith('/close')).length,2);
       }
       assert.deepEqual(errors,[]);await context.close();
     }
