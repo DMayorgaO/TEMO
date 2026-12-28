@@ -41,8 +41,8 @@ export async function extract(env,{signal,limit}){
 }
 async function backup(){
   const e=process.env, now=new Date();
-  if(!slotId(now)){console.log('OUTSIDE_WINDOW');process.exitCode=1;return}
-  requireOk(e.RENDER==='true'&&e.TEMO_BACKUP==='enabled'&&!e.DATABASE_URL&&!e.AUTH_SECRET&&!e.MFA_ENCRYPTION_KEY&&!e.BATCH_DRAFT_KEY&&e.NODE_TLS_REJECT_UNAUTHORIZED!=='0','ENV');
+  if(e.TEMO_BACKUP==='enabled'&&!slotId(now)){console.log('OUTSIDE_WINDOW');process.exitCode=1;return}
+  requireOk(e.RENDER==='true'&&['check','enabled'].includes(e.TEMO_BACKUP)&&!e.DATABASE_URL&&!e.AUTH_SECRET&&!e.MFA_ENCRYPTION_KEY&&!e.BATCH_DRAFT_KEY&&e.NODE_TLS_REJECT_UNAUTHORIZED!=='0','ENV');
   requireOk(/^[0-9a-f]{32}$/.test(e.R2_ACCOUNT_ID)&&e.R2_ACCESS_KEY_ID&&e.R2_SECRET_ACCESS_KEY,'R2');
   requireOk(/^aws-\d+-us-west-2\.pooler\.supabase\.com$/.test(e.BACKUP_HOST)&&/^[a-z0-9]{20}$/.test(e.BACKUP_PROJECT)&&e.BACKUP_PASSWORD,'READER');
   const keyBytes=Buffer.from(e.BACKUP_PUBLIC_DER_B64,'base64');
@@ -56,11 +56,47 @@ async function backup(){
     const ca=join(dir,'root.crt');
     await writeFile(ca,cert,{mode:0o600});
     const env={PATH:e.PATH,PGHOST:e.BACKUP_HOST,PGPORT:'5432',PGDATABASE:'postgres',PGUSER:'temo_backup.'+e.BACKUP_PROJECT,PGPASSWORD:e.BACKUP_PASSWORD,PGCONNECT_TIMEOUT:'12',PGSSLMODE:'verify-full',PGSSLROOTCERT:ca,PGAPPNAME:'temo-backup'};
-    const result=await runSlot({now,store:adapter(client),publicKey,signal:AbortSignal.timeout(180000),maxBytes:cap,dump:opts=>extract(env,opts)});
+
+    const signal=AbortSignal.timeout(180000);
+    await verifyReader(env,signal);
+    if(e.TEMO_BACKUP==='check'){
+      await checkStorage(client,signal);
+      console.log('CHECK_OK reader tls r2 synthetic-only');
+      return;
+    }
+    const result=await runSlot({now,store:adapter(client),publicKey,signal,maxBytes:cap,dump:opts=>extract(env,opts)});
     console.log(JSON.stringify(result));
     requireOk(result.status==='verified','EXISTING_REVIEW');
   }finally{client.destroy();await rm(dir,{recursive:true,force:true})}
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   backup().catch(e=>{console.error('BACKUP_FAILED',/^[A-Z_]{2,32}$/.test(e.message)?e.message:'CHECK_SERVICE',e.$metadata?.httpStatusCode||'');process.exitCode=1});
+}
+
+export async function verifyReader(env,signal){
+  const sql=`select current_user='temo_backup' and current_database()='postgres'
+    and current_setting('transaction_read_only')='on'
+    and (select ssl from pg_stat_ssl where pid=pg_backend_pid())
+    and (select rolconnlimit=1 and not (rolsuper or rolcreatedb or rolcreaterole or rolreplication or rolbypassrls or rolinherit)
+      from pg_roles where rolname=current_user)
+    and not exists(select from pg_auth_members where member=current_user::regrole)
+    and count(*) filter(where relkind='r')=63 and count(*) filter(where relkind='S')=7
+    and bool_and(case when relkind='S' then has_sequence_privilege(oid,'SELECT') and not has_sequence_privilege(oid,'USAGE,UPDATE')
+      when relkind='r' then has_table_privilege(oid,'SELECT') and not relrowsecurity
+        and not has_table_privilege(oid,'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN')
+        and not has_any_column_privilege(oid,'INSERT,UPDATE,REFERENCES')
+      else false end)
+    from pg_class where relnamespace='temo'::regnamespace and relkind in ('r','S','p','m','f')`;
+  const {stdout}=await promisify(execFile)('psql',['-X','-w','-At','-v','ON_ERROR_STOP=1','-c',sql],{env,signal,timeout:20000,windowsHide:true});
+  requireOk(stdout.trim()==='t','READER_CHECK');
+}
+export async function checkStorage(client,signal,Bucket=bucket){
+  const opts={abortSignal:signal},Key='backups/v1/check/reader-v1.txt';
+  const body='TEMO R2 connection test v1';
+  await client.send(new ListObjectsV2Command({Bucket,MaxKeys:1}),opts);
+  try{
+    await client.send(new PutObjectCommand({Bucket,Key,Body:body,IfNoneMatch:'*'}),opts);
+  }catch(e){if(e.$metadata?.httpStatusCode!==412)throw e}
+  const obj=await client.send(new GetObjectCommand({Bucket,Key}),opts);
+  requireOk(obj.ContentLength===body.length&&await obj.Body.transformToString()===body,'R2_CHECK');
 }
