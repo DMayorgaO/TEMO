@@ -6,7 +6,9 @@ Actualizado: 2026-12-27, hora de Managua. Documento operativo de seguimiento sol
 
 ## Punto de continuación
 
-**Siguiente — SEG-13F, preparar cotejo de entrega y retorno en desarrollo sin intervenir en producción. Sigue abierta la incidencia de Windows. SEG-12 requiere participantes. SEG-03D y SEG-13D siguen aplazados.**
+**Siguiente — SEG-13G, ensayar migraciones y registro de huellas en una misma transacción local. Sigue abierta la incidencia de Windows. SEG-12 requiere participantes. SEG-03D y SEG-13D siguen aplazados.**
+
+SEG-13F. [Entrega y retorno](ENTREGA_SEG13F_2026-12-27.md) preparados en laboratorio. Paquete local 5898f4f verificado e importado. Pendientes las comprobaciones externas y la autorización.
 
 SEG-13E. [Candidato compatible verificado](CANDIDATO_SEG13E_2026-12-27.md). Copia aislada de 654 archivos, 255 artefactos coincidentes, 22 recorridos de navegador aprobados. Persistencia y respaldos externos sin activar.
 
@@ -205,7 +207,7 @@ P0: aislamiento y recuperación críticos. P1: detección y resistencia operativ
 | SEG-10 | Sesiones individuales y acciones sensibles | Avanzado | A a F terminados en alcance local. Integración condicionada al aislamiento por pestaña. Sin activación en TEMO | Ampliaciones no publicadas |
 | SEG-11 | Validaciones automáticas de entrega | Terminado en alcance local | Control de desarrollo y candidato, comparación web con evidencia aportada. Pendiente integración obligatoria externa | Sin publicación |
 | SEG-12 | Revisión independiente y simulacro | Avanzado | A, B y preparación C terminados localmente. Faltan simulacro humano y revisión sobre candidato estable; pentest requiere autorización específica | No aplica |
-| SEG-13 | Preparación, publicación y comprobación real | Avanzado | A, B y C locales terminados. D avanzado. E terminado en laboratorio. Requiere autorización nueva; no esperar al final si un arreglo urgente necesita entrega separada | No publicado |
+| SEG-13 | Preparación, publicación y comprobación real | Avanzado | A, B y C locales terminados. D avanzado. E y F terminados en laboratorio. Requiere autorización nueva; no esperar al final si un arreglo urgente necesita entrega separada | No publicado |
 | SEG-14 | Cierre de etapa y mantenimiento | Avanzado | Revisión A terminada. Faltan cierres o excepciones aceptadas y acuerdo de mantenimiento | No aplica |
 
 El orden es de atención, no exige terminar una gestión externa antes de avanzar con el siguiente trabajo local. SEG-03, SEG-04, SEG-05 y SEG-08 pueden prepararse sin alterar producción. Una publicación parcial debe registrarse por bloque y revisión; no cerrar todo el programa por un despliegue.
@@ -422,3 +424,4 @@ Copiar a un documento de evidencia o ampliar la ficha existente y enlazarla desd
 | 2026-12-27 | SEG-04L | Terminado en laboratorio | SEG-04L. [Efectos de creación de transferencias](RECUPERACION_SEG04L_2026-12-27.md). 73 pruebas aprobadas. 12 escenarios y 120 variantes rechazadas en laboratorio. Reconstrucción pendiente. |
 | 2026-12-27 | SEG-04M | Terminado en laboratorio | SEG-04M. [Edición, anulación y decisión de entrega](RECUPERACION_SEG04M_2026-12-27.md). 77 pruebas aprobadas. Reversos y versiones comprobados en laboratorio. Publicación y recuperación integral pendientes. |
 | 2026-12-27 | SEG-13E | Terminado en laboratorio | SEG-13E. [Candidato compatible verificado](CANDIDATO_SEG13E_2026-12-27.md). Copia aislada de 654 archivos, 255 artefactos coincidentes, 22 recorridos de navegador aprobados. Persistencia y respaldos externos sin activar. |
+| 2026-12-27 | SEG-13F | Terminado en laboratorio | SEG-13F. [Entrega y retorno](ENTREGA_SEG13F_2026-12-27.md) preparados en laboratorio. Paquete local 5898f4f verificado e importado. Pendientes las comprobaciones externas y la autorización. |

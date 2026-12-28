@@ -32,7 +32,8 @@ test('Dedicated API login on disposable PostgreSQL 18',{skip:process.env.TEMO_TE
   run('psql',['-X','-v','ON_ERROR_STOP=1',...args],schema,password);
   await admin.connect();
   if(process.env.TEMO_TEST_RELEASE_DRAFTS==='1')await t.test('057 to 060: rollback and apply in the empty clone',
-    ()=>require('./helpers/draft-migration-rehearsal.cjs')(admin,dir));
+    sub=>require('./helpers/draft-migration-rehearsal.cjs')(admin,dir,sub,
+      ()=>new Client({host,port,user,password,database:'temo_preview'})));
   await admin.query('begin');
   const role=await createExplicitPreviewRole(admin,dir,true);
   await admin.query('alter default privileges revoke execute on functions from public');

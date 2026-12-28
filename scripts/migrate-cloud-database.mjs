@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import pg from 'pg';
+import {applyDraftRelease,checkDraftFiles,draftFiles} from './lib/draft-release.mjs';
 
 if (process.env.ALLOW_CLOUD_MIGRATIONS !== 'TEMO') {
   throw new Error('Falta la confirmacion ALLOW_CLOUD_MIGRATIONS=TEMO.');
@@ -43,7 +44,12 @@ try {
     .filter((file) => /^\d{3}_.+\.sql$/i.test(file))
     .sort((first, second) => first.localeCompare(second));
 
+  checkDraftFiles(files);
   for (const file of files) {
+    if (draftFiles.includes(file)) {
+      if (file === draftFiles[0]) console.log(await applyDraftRelease(client), '057-060');
+      continue;
+    }
     const sql = await readFile(path.join(migrationsDirectory, file), 'utf8');
     // Supabase instala extensiones administradas en `extensions`; localmente pgcrypto
     // vive en `public`. La transformacion conserva una sola fuente de migraciones.

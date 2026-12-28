@@ -54,7 +54,8 @@ Este corte separa lo que está publicado de lo verificado en desarrollo. Las cas
 - [x] SEG-04L. [Efectos de creación de transferencias](RECUPERACION_SEG04L_2026-12-27.md). 73 pruebas aprobadas. 12 escenarios y 120 variantes rechazadas en laboratorio. Reconstrucción pendiente.
 - [x] SEG-04M. [Edición, anulación y decisión de entrega](RECUPERACION_SEG04M_2026-12-27.md). 77 pruebas aprobadas. Reversos y versiones comprobados en laboratorio. Publicación y recuperación integral pendientes.
 - [x] SEG-13E. [Candidato compatible verificado](CANDIDATO_SEG13E_2026-12-27.md). Copia aislada de 654 archivos, 255 artefactos coincidentes, 22 recorridos de navegador aprobados. Persistencia y respaldos externos sin activar.
-- [ ] SEG-13F. Preparar cotejo y retorno local. Mantener abiertos SEG-04 y los controles externos.
+- [x] SEG-13F. [Entrega y retorno](ENTREGA_SEG13F_2026-12-27.md) preparados en laboratorio. Paquete local 5898f4f verificado e importado. Pendientes las comprobaciones externas y la autorización.
+- [ ] SEG-13G. Ensayar esquema e historial en una sola transaccion. Siguen abiertos los controles externos.
 - [x] SEG-04I. [Ensayo por volumen y conciliación](RECUPERACION_SEG04I_2026-12-27.md) terminado en desarrollo. 100 000 transferencias recuperadas al corte. Una confirmada posterior ausente. Fase local de 11,899 s. Pérdida cero incumplida en el escenario y reapertura en quince minutos sin demostrar.
 - [ ] SEG-04. Verificar cobertura de confirmaciones posteriores, persistencia independiente, entrega y acuse reales, custodia y ensayo integral con destino autorizado.
 - [ ] SEG-03D, 04B y 05B. Comprobar el rol efectivo de API y la separación de migraciones, demostrar pérdida cero de confirmados y reapertura en un máximo de 15 minutos, probar copia independiente y definir retención, centralización y recepción externa de alertas.
