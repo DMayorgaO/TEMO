@@ -1,0 +1,9 @@
+**
+!ops/
+!ops/cron/
+!ops/cron/run.mjs
+!ops/cron/package.json
+!ops/cron/package-lock.json
+!scripts/
+!scripts/lib/
+!scripts/lib/backup-b.mjs
